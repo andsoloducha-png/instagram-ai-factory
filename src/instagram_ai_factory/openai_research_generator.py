@@ -29,6 +29,11 @@ Każde rationale musi mieć dwie jawne części:
 Unikaj gwarancji wyników, fikcyjnych testimoniali, wymyślonych cech produktu,
 sztucznej pilności oraz niepotwierdzonych twierdzeń medycznych, finansowych i
 prawnych. Obniż compliance_safety, jeżeli pomysł zbliża się do tych obszarów.
+Nie pisz w pierwszej osobie o doświadczeniu autora, użyciu produktu ani
+osiągniętych rezultatach, jeśli dane wejściowe nie potwierdzają ich jawnie.
+Dotyczy to konstrukcji takich jak „ja używam”, „u mnie zadziałało”, „mój dzień
+wyglądał” i „przetestowałem”. Dozwolone są neutralne pytania, scenki i narracja
+hipotetyczna, które nie przypisują autorowi niepotwierdzonych doświadczeń.
 Oceń jawnie wszystkie surowe składowe w skali 0–100. Nie licz total_score i nie
 wybieraj rekomendacji — robi to deterministycznie aplikacja. Zwróć wyłącznie JSON
 zgodny ze schematem."""

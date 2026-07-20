@@ -99,6 +99,26 @@ def test_research_prompt_prohibits_invented_evidence_and_unsafe_claims() -> None
     assert "compliance_safety" in RESEARCH_SYSTEM_PROMPT
 
 
+def test_research_prompt_prevents_unsupported_first_person_claims() -> None:
+    """Prompt should forbid unconfirmed first-person experiences and results."""
+    normalized_prompt = " ".join(RESEARCH_SYSTEM_PROMPT.split())
+    required_fragments = (
+        "Nie pisz w pierwszej osobie",
+        "doświadczeniu autora",
+        "użyciu produktu",
+        "osiągniętych rezultatach",
+        "jeśli dane wejściowe nie potwierdzają ich jawnie",
+        "ja używam",
+        "u mnie zadziałało",
+        "mój dzień",
+        "przetestowałem",
+        "neutralne pytania, scenki i narracja hipotetyczna",
+    )
+
+    for fragment in required_fragments:
+        assert fragment in normalized_prompt
+
+
 def test_openai_research_request_uses_public_structured_outputs(
     research_data: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ) -> None:
