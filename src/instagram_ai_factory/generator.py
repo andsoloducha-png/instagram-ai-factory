@@ -7,7 +7,11 @@ import unicodedata
 from dataclasses import asdict
 from typing import Literal
 
-from instagram_ai_factory.models import ContentBrief, ContentPackage
+from instagram_ai_factory.models import (
+    ContentBrief,
+    ContentPackage,
+    SelectedResearchIdea,
+)
 
 TEMPLATE_VERSION = "1.0"
 AFFILIATE_DISCLOSURE = "REKLAMA | Link afiliacyjny"
@@ -59,6 +63,22 @@ def sanitize_brief_text_fields(brief: ContentBrief) -> dict[str, str]:
             brief.call_to_action, brief.affiliate_url
         ),
     }
+
+
+def selected_research_idea_to_dict(
+    selected_idea: SelectedResearchIdea,
+    affiliate_url: str,
+) -> dict[str, object]:
+    """Copy selected research context without application-managed caption values."""
+    sanitized: dict[str, object] = {}
+    for field_name, value in asdict(selected_idea).items():
+        if isinstance(value, str):
+            sanitized[field_name] = sanitize_managed_caption_values(
+                value, affiliate_url
+            )
+        else:
+            sanitized[field_name] = value
+    return sanitized
 
 
 def remove_leading_disclosures(caption: str) -> str:
@@ -123,34 +143,64 @@ def create_content_id(brief: ContentBrief) -> str:
     return f"{slug[:48].rstrip('-')}-{digest}"
 
 
-def generate_template_content_package(brief: ContentBrief) -> ContentPackage:
+def generate_template_content_package(
+    brief: ContentBrief,
+    selected_idea: SelectedResearchIdea | None = None,
+) -> ContentPackage:
     """Generate a content package from deterministic text templates."""
     content_id = create_content_id(brief)
     safe_brief = sanitize_brief_text_fields(brief)
-    idea = (
-        "# Pomysł na treść\n\n"
-        f"Pokaż produkt **{safe_brief['product_name']}** w kontekście niszy "
-        f"**{safe_brief['niche']}**. Materiał jest skierowany do grupy: "
-        f"{safe_brief['audience']}.\n\n"
-        f"Punkt wyjścia: {safe_brief['audience_problem']}\n\n"
-        f"Cel treści: {safe_brief['content_goal']}\n"
-    )
-    script = (
-        "# Scenariusz\n\n"
-        f"## Otwarcie\n\n{safe_brief['audience_problem']}\n\n"
-        "## Rozwinięcie\n\n"
-        f"Przedstaw **{safe_brief['product_name']}**: "
-        f"{safe_brief['product_description']}\n\n"
-        "## Zakończenie\n\n"
-        f"Podsumuj korzyść dla grupy {safe_brief['audience']} i zakończ "
-        f"wezwaniem: {safe_brief['call_to_action']}\n"
-    )
-    caption_body = (
-        f"{safe_brief['product_name']} może pomóc, gdy: "
-        f"{safe_brief['audience_problem']}\n\n"
-        f"{safe_brief['product_description']}\n\n"
-        f"{safe_brief['call_to_action']}"
-    )
+    if selected_idea is None:
+        idea = (
+            "# Pomysł na treść\n\n"
+            f"Pokaż produkt **{safe_brief['product_name']}** w kontekście niszy "
+            f"**{safe_brief['niche']}**. Materiał jest skierowany do grupy: "
+            f"{safe_brief['audience']}.\n\n"
+            f"Punkt wyjścia: {safe_brief['audience_problem']}\n\n"
+            f"Cel treści: {safe_brief['content_goal']}\n"
+        )
+        script = (
+            "# Scenariusz\n\n"
+            f"## Otwarcie\n\n{safe_brief['audience_problem']}\n\n"
+            "## Rozwinięcie\n\n"
+            f"Przedstaw **{safe_brief['product_name']}**: "
+            f"{safe_brief['product_description']}\n\n"
+            "## Zakończenie\n\n"
+            f"Podsumuj korzyść dla grupy {safe_brief['audience']} i zakończ "
+            f"wezwaniem: {safe_brief['call_to_action']}\n"
+        )
+        caption_body = (
+            f"{safe_brief['product_name']} może pomóc, gdy: "
+            f"{safe_brief['audience_problem']}\n\n"
+            f"{safe_brief['product_description']}\n\n"
+            f"{safe_brief['call_to_action']}"
+        )
+    else:
+        research = selected_research_idea_to_dict(
+            selected_idea, brief.affiliate_url
+        )
+        idea = (
+            "# Pomysł na treść\n\n"
+            f"## {research['title']}\n\n"
+            f"{research['concept']}\n\n"
+            f"Kąt treści: `{research['content_angle']}`.\n\n"
+            f"Uzasadnienie researchu: {research['rationale']}\n"
+        )
+        script = (
+            "# Scenariusz\n\n"
+            f"## Hook\n\n{research['hook']}\n\n"
+            f"## Kąt treści\n\n{research['content_angle']}\n\n"
+            f"## Rozwinięcie\n\n{research['concept']}\n\n"
+            f"Przedstaw **{safe_brief['product_name']}**: "
+            f"{safe_brief['product_description']}\n\n"
+            "## Zakończenie\n\n"
+            f"{safe_brief['call_to_action']}\n"
+        )
+        caption_body = (
+            f"{research['hook']}\n\n"
+            f"{research['concept']}\n\n"
+            f"{safe_brief['call_to_action']}"
+        )
     caption = finalize_caption(caption_body, brief.affiliate_url)
     metadata = {
         "content_id": content_id,
@@ -172,15 +222,16 @@ def generate_content_package(
     brief: ContentBrief,
     *,
     generator_name: GeneratorName = "template",
+    selected_idea: SelectedResearchIdea | None = None,
 ) -> ContentPackage:
     """Generate a package using the selected generator."""
     if generator_name == "template":
-        return generate_template_content_package(brief)
+        return generate_template_content_package(brief, selected_idea)
     if generator_name == "openai":
         from instagram_ai_factory.openai_generator import (
             generate_openai_content_package,
         )
 
-        return generate_openai_content_package(brief)
+        return generate_openai_content_package(brief, selected_idea)
 
     raise ValueError(f"Unsupported generator: {generator_name}.")

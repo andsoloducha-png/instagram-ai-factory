@@ -10,6 +10,10 @@ agentów, routingu wielu modeli ani integracji z Instagramem.
 Trend Research MVP jest równoległym, wcześniejszym przepływem. Przyjmuje ręcznie
 dostarczone obserwacje i nie łączy się automatycznie z platformami.
 
+`create-content` łączy istniejące przepływy bez warstwy agentowej, kolejki ani
+plików pośrednich. Obiekty researchu i rekomendacji pozostają w pamięci do chwili
+zapisania kompletnego pakietu kampanii.
+
 ## Przepływ danych
 
 ```text
@@ -46,9 +50,25 @@ ResearchResult
 data/output/<research_id>/research.json
 ```
 
+```text
+research input + brief input
+    ↓
+walidacja obu kontraktów i ich zgodności
+    ↓
+ResearchResult → SelectedResearchIdea
+    ↓                    (bez zapisu pośredniego)
+generator treści template | openai
+    ↓
+CampaignPackage
+    ↓
+atomowy zapis 5 plików do data/output/<campaign_id>/
+```
+
 ## Komponenty
 
 - `models.py` definiuje dataclasses `ContentBrief` i `ContentPackage`.
+- `campaign.py` sprawdza zgodność wejść, tworzy stabilny `campaign_id`, wybiera
+  `SelectedResearchIdea` i składa audytowalne metadane kampanii.
 - `validation.py` wczytuje JSON i egzekwuje kontrakt briefu.
 - `research_validation.py` waliduje wejście researchu, surowych kandydatów i
   końcowy kontrakt rankingu.
@@ -63,11 +83,11 @@ data/output/<research_id>/research.json
   albo `openai`.
 - `openai_generator.py` buduje dane bez URL afiliacyjnego, wywołuje jeden model,
   waliduje odpowiedź JSON i mapuje ją do `ContentPackage`.
-- `storage.py` zapisuje cztery pliki treści lub pojedynczy `research.json` oraz
-  chroni istniejący katalog przed nadpisaniem.
-- `pipeline.py` łączy wczytanie, generowanie i zapis dla obu przepływów.
-- `main.py` udostępnia osobne komendy `generate` i `research` oraz obsługuje
-  znane błędy na granicy aplikacji.
+- `storage.py` zapisuje cztery pliki treści, pojedynczy `research.json` albo pięć
+  plików kampanii oraz chroni istniejący katalog przed nadpisaniem.
+- `pipeline.py` obsługuje samodzielne przepływy i połączony pipeline w pamięci.
+- `main.py` udostępnia komendy `generate`, `research` i `create-content` oraz
+  obsługuje znane błędy na granicy aplikacji.
 - `tests` weryfikuje kontrakt wejścia, wynik na dysku, metadane, ochronę przed
   nadpisaniem i CLI.
 
@@ -100,6 +120,31 @@ oraz reguł jakości i compliance. Metadane zapisują stałe `prompt_version` i
 
 Błędy braku klucza, pakietu SDK, API lub kontraktu odpowiedzi są zamieniane na
 kontrolowany błąd aplikacji i prezentowane przez CLI bez tracebacka.
+
+## Pipeline kampanii
+
+Oba wejścia są najpierw niezależnie walidowane. Następnie aplikacja wymaga
+literalnej zgodności pól `product_name`, `product_description`, `niche`,
+`audience` i `audience_problem` po usunięciu zewnętrznych spacji. Niespójność
+kończy przepływ przed uruchomieniem generatorów i przed utworzeniem katalogu.
+
+Research powstaje raz i nie jest serializowany pomiędzy etapami. Z jego jednej
+rekomendacji aplikacja tworzy `SelectedResearchIdea` zawierający identyfikatory,
+concept, hook, content angle, rationale, sygnały wspierające i heurystyczny wynik.
+Oba generatory treści przyjmują ten sam opcjonalny model. Template wykorzystuje
+go deterministycznie, a Prompt 3.0 instruuje OpenAI, aby rozwijał wybrany koncept
+i nie ujawniał odbiorcy scoringu ani danych technicznych.
+
+`campaign_id` jest skrótem SHA-256 deterministycznej reprezentacji briefu i
+research inputu. Wybór generatorów nie zmienia tożsamości wejścia. Writer tworzy
+wszystkie pliki w katalogu tymczasowym. Nowy katalog kampanii pojawia się dopiero
+po przygotowaniu kompletu, a przy `--overwrite` poprzedni poprawny katalog jest
+zachowany jako kopia do chwili skutecznego podstawienia nowej wersji.
+
+Adres afiliacyjny i dokładne oznaczenie reklamowe są usuwane z danych kierowanych
+do obu modeli. Oryginalne, zwalidowane wejścia nie są modyfikowane. Pełny research
+jest zapisywany z tego samego obiektu, który wskazał rekomendację przekazaną do
+generatora treści.
 
 ## Research i ranking
 
@@ -136,3 +181,5 @@ providerów. Compliance obejmuje obecnie wyłącznie rynek polski i nie jest oso
 silnikiem prawnym. Pakiety są materiałem do ręcznej weryfikacji i dalszej obróbki.
 Research nie publikuje treści, nie renderuje wideo i nie potwierdza realności
 ręcznie wpisanych danych; zachowuje je jedynie jako audytowalny kontekst wyniku.
+Nie ma automatycznego pobierania trendów, renderowania MP4, publikacji ani
+analityki kampanii.

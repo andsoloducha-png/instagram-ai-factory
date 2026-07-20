@@ -4,6 +4,7 @@ import json
 import os
 from dataclasses import asdict
 
+from instagram_ai_factory.generator import AFFILIATE_DISCLOSURE
 from instagram_ai_factory.models import ResearchResult, TrendResearchInput
 from instagram_ai_factory.openai_generator import OPENAI_MODEL
 from instagram_ai_factory.research_generator import finalize_research_candidates
@@ -101,20 +102,43 @@ class OpenAIResearchGenerationError(RuntimeError):
 
 def build_research_model_input(
     research_input: TrendResearchInput,
+    *,
+    excluded_values: tuple[str, ...] = (),
 ) -> list[dict[str, str]]:
     """Build research model input from the complete non-secret research contract."""
-    return [
+    managed_values = tuple(
+        value for value in (AFFILIATE_DISCLOSURE, *excluded_values) if value
+    )
+
+    def sanitize(value: object) -> object:
+        if isinstance(value, str):
+            for managed_value in managed_values:
+                value = value.replace(managed_value, "")
+            return value
+        if isinstance(value, dict):
+            return {key: sanitize(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [sanitize(item) for item in value]
+        return value
+
+    model_input = [
         {"role": "system", "content": RESEARCH_SYSTEM_PROMPT},
         {
             "role": "user",
             "content": json.dumps(
-                asdict(research_input),
+                sanitize(asdict(research_input)),
                 ensure_ascii=False,
                 sort_keys=True,
                 separators=(",", ":"),
             ),
         },
     ]
+    serialized_input = json.dumps(model_input, ensure_ascii=False)
+    if any(value in serialized_input for value in managed_values):
+        raise OpenAIResearchGenerationError(
+            "Managed campaign values could not be removed from research input."
+        )
+    return model_input
 
 
 def request_openai_research(model_input: list[dict[str, str]]) -> str:
@@ -148,14 +172,23 @@ def _parse_research_response(raw_response: str) -> object:
         ) from error
 
 
-def generate_openai_research(research_input: TrendResearchInput) -> ResearchResult:
+def generate_openai_research(
+    research_input: TrendResearchInput,
+    *,
+    excluded_values: tuple[str, ...] = (),
+) -> ResearchResult:
     """Generate, validate, score and rank five OpenAI research candidates."""
     if not os.getenv("OPENAI_API_KEY", "").strip():
         raise OpenAIResearchGenerationError(
             "OPENAI_API_KEY is not set in the environment."
         )
 
-    raw_response = request_openai_research(build_research_model_input(research_input))
+    raw_response = request_openai_research(
+        build_research_model_input(
+            research_input,
+            excluded_values=excluded_values,
+        )
+    )
     try:
         candidates = validate_research_candidates(
             _parse_research_response(raw_response),

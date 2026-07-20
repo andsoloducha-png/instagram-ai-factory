@@ -36,7 +36,7 @@ class ContentPackage:
     idea: str
     script: str
     caption: str
-    metadata: dict[str, str]
+    metadata: dict[str, object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,3 +132,27 @@ class ResearchResult:
     recommended_idea_id: str
     generation_method: str
     prompt_version: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SelectedResearchIdea:
+    """Recommended research context passed explicitly to content generation."""
+
+    research_id: str
+    recommended_idea_id: str
+    title: str
+    concept: str
+    hook: str
+    content_angle: ContentAngle
+    rationale: str
+    supporting_signal_ids: tuple[str, ...]
+    total_score: int
+
+
+@dataclass(frozen=True, slots=True)
+class CampaignPackage:
+    """One in-memory research result and its generated content package."""
+
+    campaign_id: str
+    research: ResearchResult
+    content: ContentPackage

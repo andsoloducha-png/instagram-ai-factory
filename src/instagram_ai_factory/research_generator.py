@@ -201,6 +201,7 @@ def generate_research(
     research_input: TrendResearchInput,
     *,
     generator_name: ResearchGeneratorName = "template",
+    model_excluded_values: tuple[str, ...] = (),
 ) -> ResearchResult:
     """Generate research using the selected small MVP implementation."""
     if generator_name == "template":
@@ -210,5 +211,7 @@ def generate_research(
             generate_openai_research,
         )
 
-        return generate_openai_research(research_input)
+        return generate_openai_research(
+            research_input, excluded_values=model_excluded_values
+        )
     raise ValueError(f"Unsupported research generator: {generator_name}.")

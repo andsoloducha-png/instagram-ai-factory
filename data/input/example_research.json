@@ -1,9 +1,9 @@
 {
-  "niche": "produktywność i organizacja pracy",
-  "audience": "osoby pracujące zdalnie, które mają wiele równoległych zadań",
-  "audience_problem": "trudność z wyborem najważniejszych zadań na dany dzień",
+  "niche": "produktywność dla freelancerów",
+  "audience": "freelancerzy pracujący z domu",
+  "audience_problem": "trudność z wyborem priorytetów i kończeniem rozpoczętych zadań",
   "product_name": "Planer Skupienia",
-  "product_description": "papierowy planer pomagający wybrać trzy priorytety i zaplanować bloki skupienia",
+  "product_description": "Prosty planer pomagający zaplanować trzy najważniejsze zadania dnia.",
   "market": "PL",
   "platforms": [
     "instagram",

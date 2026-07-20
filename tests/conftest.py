@@ -19,14 +19,14 @@ def brief_data() -> dict[str, str]:
 
 
 @pytest.fixture
-def research_data() -> dict[str, object]:
+def research_data(brief_data: dict[str, str]) -> dict[str, object]:
     """Return complete valid manual trend research input."""
     return {
-        "niche": "productivity",
-        "audience": "remote workers",
-        "audience_problem": "too many competing priorities",
-        "product_name": "Focus Planner",
-        "product_description": "A paper planner for three daily priorities.",
+        "niche": brief_data["niche"],
+        "audience": brief_data["audience"],
+        "audience_problem": brief_data["audience_problem"],
+        "product_name": brief_data["product_name"],
+        "product_description": brief_data["product_description"],
         "market": "PL",
         "platforms": ["instagram", "tiktok"],
         "trend_signals": [

@@ -14,6 +14,7 @@ Na tym etapie projekt zapewnia pierwszy działający przepływ produktu:
 - opcjonalne tworzenie treści przez OpenAI z ustrukturyzowaną odpowiedzią,
 - osobny etap researchu z ręcznie dostarczonych sygnałów trendów,
 - pięć pomysłów ocenianych i porządkowanych deterministycznie,
+- połączony pipeline przekazujący rekomendację researchu do generatora treści,
 - deterministyczne oznaczenie polskiej treści afiliacyjnej w każdym captionie,
 - zapis `idea.md`, `script.md`, `caption.md` i `metadata.json`,
 - ochronę istniejących pakietów przed niejawnym nadpisaniem,
@@ -41,6 +42,7 @@ instagram-ai-factory/
 ├── scripts/              # przyszłe skrypty pomocnicze
 ├── src/
 │   └── instagram_ai_factory/
+│       ├── campaign.py
 │       ├── generator.py
 │       ├── __init__.py
 │       ├── main.py
@@ -178,6 +180,51 @@ Przy jednej platformie otrzymuje ona pełne 15%; przy Instagramie i TikToku każ
 otrzymuje 7,5%. System nie twierdzi, że przewiduje virale; wynik wymaga oceny
 człowieka.
 
+### Połączony pakiet kampanii
+
+Komenda `create-content` łączy oba etapy bez plików pośrednich. Najpierw tworzy
+`ResearchResult` i wybiera rekomendowany pomysł, a następnie przekazuje ten obiekt
+bezpośrednio w pamięci do generatora treści. Dopiero po sukcesie obu etapów
+zapisuje jeden kompletny pakiet.
+
+Wariant całkowicie offline i deterministyczny:
+
+```powershell
+instagram-ai-factory create-content `
+  --research-input data/input/example_research.json `
+  --brief-input data/input/example_brief.json `
+  --research-generator template `
+  --content-generator template
+```
+
+Wariant wykorzystujący OpenAI w obu etapach:
+
+```powershell
+instagram-ai-factory create-content `
+  --research-input data/input/example_research.json `
+  --brief-input data/input/example_brief.json `
+  --research-generator openai `
+  --content-generator openai
+```
+
+`research` zapisuje samodzielny wynik analizy, `generate` tworzy treść wyłącznie
+z briefu, natomiast `create-content` automatycznie rozwija rekomendowany pomysł
+researchu. Pola produktu i odbiorcy wspólne dla obu wejść muszą być identyczne po
+usunięciu zewnętrznych spacji. Istniejący pakiet kampanii wymaga `--overwrite`.
+
+Pakiet `data/output/<campaign_id>/` zawiera:
+
+- `research.json`,
+- `idea.md`,
+- `script.md`,
+- `caption.md`,
+- `metadata.json`.
+
+`campaign_id` zależy deterministycznie od obu wejść, ale nie od wybranych
+generatorów. Metadane łączą identyfikatory, metody i wersje promptów obu etapów,
+wybrany kąt, wynik rekomendowanego pomysłu i platformy docelowe. Pełny rationale
+pozostaje wyłącznie w `research.json`.
+
 ## Kontrakt briefu
 
 Brief JSON wymaga niepustych pól tekstowych:
@@ -229,8 +276,9 @@ REKLAMA | Link afiliacyjny
 
 Oznaczenie i link są dodawane przez aplikację dokładnie raz. Model nie odpowiada
 za ich obecność i nie otrzymuje ani adresu afiliacyjnego, ani tekstu oznaczenia.
-Prompt 2.0 generuje po polsku i zawiera zasady jakości oraz compliance dla rynku
-polskiego, ale wynik nadal wymaga ręcznej weryfikacji przed publikacją.
+Prompt 3.0 generuje po polsku, zachowuje zasady jakości i compliance dla rynku
+polskiego oraz wiąże treść z opcjonalną rekomendacją researchu. Wynik nadal
+wymaga ręcznej weryfikacji przed publikacją.
 
 Research OpenAI ma osobny prompt w wersji `1.0`, używa Structured Outputs i
 zwraca wyłącznie pięć kandydatów z surowymi ocenami. Stabilne `idea_id`, końcowe
@@ -255,3 +303,4 @@ python -m ruff check .
 
 Przyszłe źródła researchu mogą obejmować Instagram, TikTok i Google Trends, ale
 ich automatyczne pobieranie, scraping i integracje sieciowe nie należą do tego MVP.
+Projekt nadal nie generuje MP4, nie publikuje treści i nie zbiera analityki.

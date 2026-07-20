@@ -10,10 +10,15 @@ from instagram_ai_factory.generator import (
     create_content_id,
     finalize_caption,
     sanitize_brief_text_fields,
+    selected_research_idea_to_dict,
 )
-from instagram_ai_factory.models import ContentBrief, ContentPackage
+from instagram_ai_factory.models import (
+    ContentBrief,
+    ContentPackage,
+    SelectedResearchIdea,
+)
 
-PROMPT_VERSION = "2.0"
+PROMPT_VERSION = "3.0"
 OPENAI_MODEL = "gpt-5.6-sol"
 MAX_OUTPUT_TOKENS = 6000
 IDEA_MAX_LENGTH = 2000
@@ -46,12 +51,24 @@ Jakość:
 - Nie składaj obietnic niepopartych briefem.
 
 Compliance dla rynku polskiego:
-- Używaj wyłącznie informacji znajdujących się w briefie.
+- Używaj wyłącznie informacji znajdujących się w briefie oraz, jeśli został
+  przekazany, w selected_research_idea.
 - Nie wymyślaj cech produktu ani doświadczeń autora.
 - Nie twórz fikcyjnych opinii ani testimoniali.
 - Nie gwarantuj wyników.
 - Nie twórz fałszywej presji ani sztucznej pilności.
 - Nie twórz twierdzeń medycznych, prawnych ani finansowych bez danych z briefu.
+- Nie przypisuj autorowi pierwszoosobowych doświadczeń, użycia produktu ani
+  rezultatów, których nie potwierdzają dane wejściowe.
+
+Jeśli dane wejściowe zawierają selected_research_idea:
+- Rozwiń dokładnie jego główny concept i zachowaj content_angle.
+- Oprzyj otwarcie na rekomendowanym hooku. Możesz poprawić jego brzmienie, ale
+  nie zmieniaj sensu.
+- Nie wybieraj innego głównego konceptu i nie wymyślaj nowych dowodów trendu.
+- Traktuj total_score wyłącznie jako heurystykę, nigdy jako gwarancję skuteczności.
+- Nie wspominaj odbiorcy o scoringu, research_id, signal_id ani innych danych
+  technicznych.
 
 Nie dodawaj URL, linków Markdown ani oznaczenia afiliacyjnego. Aplikacja dodaje je
 deterministycznie. Zwróć wyłącznie dane zgodne z wymaganym schematem JSON."""
@@ -77,14 +94,25 @@ class OpenAIContentGenerationError(RuntimeError):
     """Raised when OpenAI content cannot be generated safely."""
 
 
-def build_model_input(brief: ContentBrief) -> list[dict[str, str]]:
+def build_model_input(
+    brief: ContentBrief,
+    selected_idea: SelectedResearchIdea | None = None,
+) -> list[dict[str, str]]:
     """Build model input without the affiliate URL."""
     safe_brief = sanitize_brief_text_fields(brief)
+    user_data: object = safe_brief
+    if selected_idea is not None:
+        user_data = {
+            "brief": safe_brief,
+            "selected_research_idea": selected_research_idea_to_dict(
+                selected_idea, brief.affiliate_url
+            ),
+        }
     model_input = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {
             "role": "user",
-            "content": json.dumps(safe_brief, ensure_ascii=False, sort_keys=True),
+            "content": json.dumps(user_data, ensure_ascii=False, sort_keys=True),
         },
     ]
     if brief.affiliate_url in json.dumps(model_input, ensure_ascii=False):
@@ -157,14 +185,17 @@ def validate_model_response(raw_response: str) -> dict[str, str]:
     return content
 
 
-def generate_openai_content_package(brief: ContentBrief) -> ContentPackage:
+def generate_openai_content_package(
+    brief: ContentBrief,
+    selected_idea: SelectedResearchIdea | None = None,
+) -> ContentPackage:
     """Generate and map one OpenAI response to the package contract."""
     if not os.getenv("OPENAI_API_KEY", "").strip():
         raise OpenAIContentGenerationError(
             "OPENAI_API_KEY is not set in the environment."
         )
 
-    model_input = build_model_input(brief)
+    model_input = build_model_input(brief, selected_idea)
     raw_response = request_openai_content(model_input)
     content = validate_model_response(raw_response)
     url_outside_caption = any(
