@@ -5,6 +5,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from instagram_ai_factory.generator import GENERATOR_NAMES
+from instagram_ai_factory.openai_generator import OpenAIContentGenerationError
 from instagram_ai_factory.pipeline import run_pipeline
 from instagram_ai_factory.validation import BriefValidationError
 
@@ -17,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command")
 
     generate_parser = subparsers.add_parser(
-        "generate", description="Generate a deterministic content package."
+        "generate", description="Generate an affiliate content package."
     )
     generate_parser.add_argument(
         "--input", required=True, type=Path, help="Path to a JSON brief."
@@ -27,6 +29,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("data/output"),
         help="Root directory for generated packages (default: data/output).",
+    )
+    generate_parser.add_argument(
+        "--generator",
+        choices=GENERATOR_NAMES,
+        default="template",
+        help="Content generator to use (default: template).",
     )
     generate_parser.add_argument(
         "--overwrite",
@@ -49,9 +57,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         package_path = run_pipeline(
             args.input,
             args.output_dir,
+            generator_name=args.generator,
             overwrite=args.overwrite,
         )
-    except (BriefValidationError, FileExistsError, OSError) as error:
+    except (
+        BriefValidationError,
+        OpenAIContentGenerationError,
+        FileExistsError,
+        OSError,
+    ) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
