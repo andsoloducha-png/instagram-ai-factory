@@ -16,3 +16,35 @@ def brief_data() -> dict[str, str]:
         "call_to_action": "See the planner.",
         "affiliate_url": "https://example.com/affiliate/focus-planner",
     }
+
+
+@pytest.fixture
+def research_data() -> dict[str, object]:
+    """Return complete valid manual trend research input."""
+    return {
+        "niche": "productivity",
+        "audience": "remote workers",
+        "audience_problem": "too many competing priorities",
+        "product_name": "Focus Planner",
+        "product_description": "A paper planner for three daily priorities.",
+        "market": "PL",
+        "platforms": ["instagram", "tiktok"],
+        "trend_signals": [
+            {
+                "source": "manual",
+                "topic": "three daily priorities",
+                "description": "Manual sample notes interest in shorter task lists.",
+                "freshness_score": 80,
+                "momentum_score": 70,
+                "evidence": "Fictional evidence used only by the automated test.",
+            },
+            {
+                "source": "manual",
+                "topic": "focus blocks",
+                "description": "Manual sample notes interest in focus blocks.",
+                "freshness_score": 70,
+                "momentum_score": 65,
+                "evidence": "Second fictional test observation.",
+            },
+        ],
+    }

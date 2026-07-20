@@ -12,6 +12,8 @@ Na tym etapie projekt zapewnia pierwszy działający przepływ produktu:
 - walidację briefu afiliacyjnego zapisanego jako JSON,
 - domyślne, deterministyczne tworzenie treści z prostych szablonów,
 - opcjonalne tworzenie treści przez OpenAI z ustrukturyzowaną odpowiedzią,
+- osobny etap researchu z ręcznie dostarczonych sygnałów trendów,
+- pięć pomysłów ocenianych i porządkowanych deterministycznie,
 - deterministyczne oznaczenie polskiej treści afiliacyjnej w każdym captionie,
 - zapis `idea.md`, `script.md`, `caption.md` i `metadata.json`,
 - ochronę istniejących pakietów przed niejawnym nadpisaniem,
@@ -44,7 +46,11 @@ instagram-ai-factory/
 │       ├── main.py
 │       ├── models.py
 │       ├── openai_generator.py
+│       ├── openai_research_generator.py
 │       ├── pipeline.py
+│       ├── research_generator.py
+│       ├── research_scoring.py
+│       ├── research_validation.py
 │       ├── storage.py
 │       └── validation.py
 ├── tests/                # testy automatyczne
@@ -123,6 +129,55 @@ instagram-ai-factory generate `
   --overwrite
 ```
 
+### Research trendów
+
+Research jest osobnym, opcjonalnym etapem przed generowaniem pakietu treści.
+W MVP sygnały są wpisywane ręcznie do pliku JSON — aplikacja niczego nie pobiera
+z Instagrama, TikToka ani Google Trends.
+
+Domyślny, działający offline research szablonowy:
+
+```powershell
+instagram-ai-factory research `
+  --input data/input/example_research.json `
+  --generator template
+```
+
+Research przez OpenAI, bez zmiany kontraktu wyniku:
+
+```powershell
+instagram-ai-factory research `
+  --input data/input/example_research.json `
+  --generator openai
+```
+
+Komenda zapisuje `data/output/<research_id>/research.json` i wypisuje ścieżkę
+katalogu. Istniejący wynik można zastąpić wyłącznie jawnie:
+
+```powershell
+instagram-ai-factory research `
+  --input data/input/example_research.json `
+  --generator template `
+  --overwrite
+```
+
+Wejście zawiera kontekst produktu, rynek, co najmniej jedną platformę
+(`instagram` lub `tiktok`) oraz co najmniej jeden ręcznie opisany sygnał.
+Każdy sygnał ma źródło, temat, opis, oceny świeżości i momentum oraz dowód.
+Przykładowe dane są jawnie fikcyjne i nie odnoszą się do konkretnych twórców.
+
+Wynik zawiera przeanalizowane sygnały, dokładnie pięć pomysłów, surowe składowe
+punktacji, obliczony przez aplikację `total_score` i dokładnie jedną rekomendację.
+Model OpenAI nie może podać `total_score`, rekomendacji ani wymyślać dowodów.
+`prompt_version` występuje tylko dla wyniku OpenAI.
+
+Punktacja jest heurystyką porównawczą, a nie prognozą zasięgu. Jawne wagi sumują
+się do 100%: `trend_fit` 20%, `product_fit` 25%, `hook_strength` 15%,
+`production_ease` 10%, platform fit łącznie 15% i `compliance_safety` 15%.
+Przy jednej platformie otrzymuje ona pełne 15%; przy Instagramie i TikToku każda
+otrzymuje 7,5%. System nie twierdzi, że przewiduje virale; wynik wymaga oceny
+człowieka.
+
 ## Kontrakt briefu
 
 Brief JSON wymaga niepustych pól tekstowych:
@@ -177,6 +232,11 @@ za ich obecność i nie otrzymuje ani adresu afiliacyjnego, ani tekstu oznaczeni
 Prompt 2.0 generuje po polsku i zawiera zasady jakości oraz compliance dla rynku
 polskiego, ale wynik nadal wymaga ręcznej weryfikacji przed publikacją.
 
+Research OpenAI ma osobny prompt w wersji `1.0`, używa Structured Outputs i
+zwraca wyłącznie pięć kandydatów z surowymi ocenami. Stabilne `idea_id`, końcowe
+wyniki i rekomendacja są zawsze wyznaczane lokalnie. Surowa odpowiedź API i klucz
+nie są zapisywane.
+
 ## Testy i jakość kodu
 
 ```powershell
@@ -192,3 +252,6 @@ python -m ruff check .
 4. Zbudować prosty, kontrolowany proces przygotowywania treści.
 5. Publikować eksperymenty i mierzyć kliknięcia oraz prowizje.
 6. Usprawniać wyłącznie elementy potwierdzone wynikami aż do osiągnięcia 100 zł.
+
+Przyszłe źródła researchu mogą obejmować Instagram, TikTok i Google Trends, ale
+ich automatyczne pobieranie, scraping i integracje sieciowe nie należą do tego MVP.

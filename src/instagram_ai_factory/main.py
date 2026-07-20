@@ -7,7 +7,12 @@ from pathlib import Path
 
 from instagram_ai_factory.generator import GENERATOR_NAMES
 from instagram_ai_factory.openai_generator import OpenAIContentGenerationError
-from instagram_ai_factory.pipeline import run_pipeline
+from instagram_ai_factory.openai_research_generator import (
+    OpenAIResearchGenerationError,
+)
+from instagram_ai_factory.pipeline import run_pipeline, run_research_pipeline
+from instagram_ai_factory.research_generator import RESEARCH_GENERATOR_NAMES
+from instagram_ai_factory.research_validation import ResearchValidationError
 from instagram_ai_factory.validation import BriefValidationError
 
 READY_MESSAGE = "Instagram AI Factory – MVP environment ready"
@@ -41,6 +46,30 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Explicitly allow replacing files in an existing package.",
     )
+
+    research_parser = subparsers.add_parser(
+        "research", description="Rank five ideas from manual trend signals."
+    )
+    research_parser.add_argument(
+        "--input", required=True, type=Path, help="Path to a research JSON input."
+    )
+    research_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("data/output"),
+        help="Root directory for research results (default: data/output).",
+    )
+    research_parser.add_argument(
+        "--generator",
+        choices=RESEARCH_GENERATOR_NAMES,
+        default="template",
+        help="Research generator to use (default: template).",
+    )
+    research_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Explicitly allow replacing an existing research result.",
+    )
     return parser
 
 
@@ -54,22 +83,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     try:
-        package_path = run_pipeline(
-            args.input,
-            args.output_dir,
-            generator_name=args.generator,
-            overwrite=args.overwrite,
-        )
+        if args.command == "generate":
+            result_path = run_pipeline(
+                args.input,
+                args.output_dir,
+                generator_name=args.generator,
+                overwrite=args.overwrite,
+            )
+        else:
+            result_path = run_research_pipeline(
+                args.input,
+                args.output_dir,
+                generator_name=args.generator,
+                overwrite=args.overwrite,
+            )
     except (
         BriefValidationError,
         OpenAIContentGenerationError,
+        ResearchValidationError,
+        OpenAIResearchGenerationError,
         FileExistsError,
         OSError,
     ) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    print(package_path)
+    print(result_path)
     return 0
 
 
