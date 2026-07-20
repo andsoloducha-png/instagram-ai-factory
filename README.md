@@ -10,21 +10,21 @@ Na tym etapie projekt zapewnia pierwszy działający przepływ produktu:
 
 - pakiet Python w układzie `src`,
 - walidację briefu afiliacyjnego zapisanego jako JSON,
-- deterministyczne utworzenie pakietu treści z prostych szablonów,
+- domyślne, deterministyczne tworzenie treści z prostych szablonów,
+- opcjonalne tworzenie treści przez OpenAI z ustrukturyzowaną odpowiedzią,
 - zapis `idea.md`, `script.md`, `caption.md` i `metadata.json`,
 - ochronę istniejących pakietów przed niejawnym nadpisaniem,
 - CLI uruchamiające cały przepływ,
 - testy automatyczne,
 - konfigurację pytest i Ruff,
-- brak zależności runtime poza standardową biblioteką Pythona.
+- oficjalny pakiet OpenAI jako jedyną integrację runtime.
 
 ## Czego teraz nie budujemy
 
-Obecny zakres nie obejmuje AI ani LLM, integracji z Instagramem, publikowania
-treści, autonomicznych agentów, generowania grafik lub wideo, zewnętrznych API,
-bazy danych, Dockera, LangGraph ani rozbudowanej architektury. Treści powstają
-z jawnych, deterministycznych szablonów i wymagają dalszej obróbki przez
-człowieka.
+Obecny zakres nie obejmuje integracji z Instagramem, publikowania treści,
+autonomicznych agentów, generowania grafik lub wideo, bazy danych, Dockera,
+LangGraph ani rozbudowanej architektury. Dostępny jest jeden opcjonalny
+generator OpenAI, ale treści nadal wymagają dalszej obróbki przez człowieka.
 
 ## Struktura projektu
 
@@ -42,6 +42,7 @@ instagram-ai-factory/
 │       ├── __init__.py
 │       ├── main.py
 │       ├── models.py
+│       ├── openai_generator.py
 │       ├── pipeline.py
 │       ├── storage.py
 │       └── validation.py
@@ -59,6 +60,22 @@ python -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
+Generator `template` działa lokalnie bez internetu i bez klucza API. Generator
+`openai` wymaga zmiennej środowiskowej `OPENAI_API_KEY`. Pusty wpis znajduje
+się w `.env.example`; projekt nie wczytuje plików `.env` automatycznie.
+
+Windows CMD:
+
+```cmd
+set OPENAI_API_KEY=...
+```
+
+PowerShell:
+
+```powershell
+$env:OPENAI_API_KEY="..."
+```
+
 ## Uruchomienie CLI
 
 Sprawdzenie gotowości środowiska:
@@ -73,10 +90,26 @@ Oczekiwany komunikat:
 Instagram AI Factory – MVP environment ready
 ```
 
-Wygenerowanie pakietu z przykładowego briefu:
+Wygenerowanie pakietu domyślnym generatorem szablonowym:
 
 ```powershell
 instagram-ai-factory generate --input data/input/example_brief.json
+```
+
+Jawny wybór generatora szablonowego:
+
+```powershell
+instagram-ai-factory generate `
+  --input data/input/example_brief.json `
+  --generator template
+```
+
+Wybór generatora OpenAI:
+
+```powershell
+instagram-ai-factory generate `
+  --input data/input/example_brief.json `
+  --generator openai
 ```
 
 Komenda wypisuje ścieżkę katalogu utworzonego w `data/output/<content_id>/`.
@@ -104,6 +137,8 @@ Brief JSON wymaga niepustych pól tekstowych:
 
 Nieznane pola są odrzucane, aby kontrakt wejściowy pozostawał jednoznaczny.
 Adres afiliacyjny jest zapisywany wyłącznie w `caption.md` i `metadata.json`.
+Nie jest przekazywany do modelu OpenAI; aplikacja dopisuje go do zwróconego
+opisu dopiero po zweryfikowaniu odpowiedzi.
 
 ## Pakiet wynikowy
 
@@ -116,6 +151,14 @@ Każdy pakiet zawiera:
 
 `content_id` jest deterministyczny i bezpieczny jako nazwa katalogu. Powstaje
 ze znormalizowanej nazwy produktu i krótkiego skrótu treści briefu.
+Wybór generatora nie zmienia identyfikatora, dlatego utworzenie innej wersji
+dla tego samego briefu wymaga jawnego `--overwrite` albo innego katalogu
+`--output-dir`.
+
+Generator OpenAI używa jednego modelu i wymaga odpowiedzi JSON z niepustymi
+polami `idea`, `script` oraz `caption`. Jego metadane zawierają pełny brief,
+`generation_method`, `prompt_version` i `model`, ale nie zawierają klucza API
+ani surowej odpowiedzi usługi.
 
 ## Testy i jakość kodu
 

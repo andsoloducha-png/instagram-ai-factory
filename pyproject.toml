@@ -5,10 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "instagram-ai-factory"
 version = "0.1.0"
-description = "Foundation for an Instagram affiliate content project."
+description = "Generate affiliate content packages from templates or OpenAI."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "openai>=2,<3",
+]
 
 [project.optional-dependencies]
 dev = [
