@@ -8,7 +8,10 @@ from types import SimpleNamespace
 import pytest
 from openai import OpenAIError
 
-from instagram_ai_factory.generator import generate_content_package
+from instagram_ai_factory.generator import (
+    AFFILIATE_DISCLOSURE,
+    generate_content_package,
+)
 from instagram_ai_factory.models import ContentBrief
 from instagram_ai_factory.openai_generator import (
     CAPTION_MAX_LENGTH,
@@ -17,6 +20,7 @@ from instagram_ai_factory.openai_generator import (
     OPENAI_MODEL,
     PROMPT_VERSION,
     SCRIPT_MAX_LENGTH,
+    SYSTEM_PROMPT,
     OpenAIContentGenerationError,
     build_model_input,
     request_openai_content,
@@ -37,6 +41,37 @@ def valid_model_response() -> str:
             "caption": "A useful caption with a clear call to action.",
         }
     )
+
+
+def test_prompt_v2_contains_quality_and_polish_compliance_rules() -> None:
+    """Prompt 2.0 should encode the required Polish quality and compliance rules."""
+    required_fragments = (
+        "Twórz po polsku",
+        "mocnego, ale uczciwego hooka",
+        "jednym konkretnym problemie odbiorcy",
+        "Wprowadź produkt naturalnie",
+        "jedną główną korzyść",
+        "krótka rolka",
+        "CTA bez nachalnej sprzedaży",
+        "W CTA nie używaj technicznych określeń „link afiliacyjny” ani „afiliacja”",
+        "informacja komercyjna jest dodawana przez aplikację",
+        "nie kopiuje skryptu słowo w słowo",
+        "hook, problem, rozwiązanie, korzyść, CTA",
+        "prostego, naturalnego języka i krótkich zdań",
+        "pustych sloganów marketingowych",
+        "nadmiernej liczby emoji",
+        "Nie wymyślaj cech produktu ani doświadczeń autora",
+        "fikcyjnych opinii ani testimoniali",
+        "Nie gwarantuj wyników",
+        "fałszywej presji ani sztucznej pilności",
+        "twierdzeń medycznych, prawnych ani finansowych",
+        "wyłącznie informacji znajdujących się w briefie",
+    )
+
+    assert PROMPT_VERSION == "2.0"
+    assert AFFILIATE_DISCLOSURE not in SYSTEM_PROMPT
+    for fragment in required_fragments:
+        assert fragment in SYSTEM_PROMPT
 
 
 def test_openai_generator_maps_response_and_metadata(
@@ -60,6 +95,9 @@ def test_openai_generator_maps_response_and_metadata(
 
     assert package.idea == "A focused content idea.\n"
     assert package.script == "A concise video script.\n"
+    assert package.caption.startswith(f"{AFFILIATE_DISCLOSURE}\n\n")
+    assert package.caption.count(AFFILIATE_DISCLOSURE) == 1
+    assert package.caption.count(brief.affiliate_url) == 1
     assert package.caption.endswith(f"{brief.affiliate_url}\n")
     assert package.metadata == {
         "content_id": package.content_id,
@@ -81,6 +119,7 @@ def test_openai_generator_removes_affiliate_url_from_all_model_input_fields(
     brief_data["product_description"] = f"Description {affiliate_url} after"
     brief_data["call_to_action"] = f"Visit {affiliate_url} now"
     brief_data["audience_problem"] = f"Problem {affiliate_url} repeated {affiliate_url}"
+    brief_data["audience"] = f"Audience {AFFILIATE_DISCLOSURE} after"
     captured_input: list[dict[str, str]] = []
 
     def fake_request(model_input: list[dict[str, str]]) -> str:
@@ -99,9 +138,11 @@ def test_openai_generator_removes_affiliate_url_from_all_model_input_fields(
     serialized_input = json.dumps(captured_input, ensure_ascii=False)
     sanitized_brief = json.loads(captured_input[1]["content"])
     assert affiliate_url not in serialized_input
+    assert AFFILIATE_DISCLOSURE not in serialized_input
     assert sanitized_brief["product_description"] == "Description  after"
     assert sanitized_brief["call_to_action"] == "Visit  now"
     assert sanitized_brief["audience_problem"] == "Problem  repeated "
+    assert sanitized_brief["audience"] == "Audience  after"
     assert affiliate_url in brief.product_description
     assert affiliate_url in brief.call_to_action
     assert affiliate_url in brief.audience_problem
@@ -112,7 +153,11 @@ def test_openai_generator_removes_affiliate_url_from_all_model_input_fields(
     [
         "Caption without a link.",
         "Caption with one link: {url}",
-        "First {url}\n\nSecond {url} and third {url}",
+        "{disclosure}\n\nCaption returned with a disclosure.",
+        (
+            "{disclosure}\n{disclosure}\nFirst {url}\n\n"
+            "Second {url} and third {url}"
+        ),
     ],
 )
 def test_openai_caption_contains_affiliate_url_exactly_once(
@@ -126,7 +171,10 @@ def test_openai_caption_contains_affiliate_url_exactly_once(
         {
             "idea": "Idea without a link.",
             "script": "Script without a link.",
-            "caption": model_caption.format(url=brief.affiliate_url),
+            "caption": model_caption.format(
+                url=brief.affiliate_url,
+                disclosure=AFFILIATE_DISCLOSURE,
+            ),
         }
     )
     monkeypatch.setenv("OPENAI_API_KEY", "configured")
@@ -137,6 +185,8 @@ def test_openai_caption_contains_affiliate_url_exactly_once(
 
     package = generate_content_package(brief, generator_name="openai")
 
+    assert package.caption.startswith(f"{AFFILIATE_DISCLOSURE}\n\n")
+    assert package.caption.count(AFFILIATE_DISCLOSURE) == 1
     assert package.caption.count(brief.affiliate_url) == 1
     assert brief.affiliate_url not in package.idea
     assert brief.affiliate_url not in package.script
@@ -358,7 +408,9 @@ def test_openai_request_sets_output_token_limit(
         SimpleNamespace(OpenAI=FakeOpenAI, OpenAIError=OpenAIError),
     )
     affiliate_url = brief_data["affiliate_url"]
-    brief_data["call_to_action"] = f"Open {affiliate_url} now"
+    brief_data["call_to_action"] = (
+        f"Open {affiliate_url} now {AFFILIATE_DISCLOSURE}"
+    )
     model_input = build_model_input(make_brief(brief_data))
 
     raw_response = request_openai_content(model_input)
@@ -384,6 +436,7 @@ def test_openai_request_sets_output_token_limit(
         }
     }
     assert affiliate_url not in json.dumps(captured_parameters["input"])
+    assert AFFILIATE_DISCLOSURE not in json.dumps(captured_parameters["input"])
 
 
 def test_openai_request_converts_official_sdk_error(
