@@ -5,18 +5,19 @@ import os
 from dataclasses import asdict
 
 from instagram_ai_factory.generator import (
+    AFFILIATE_DISCLOSURE,
+    CAPTION_MAX_LENGTH,
     create_content_id,
-    sanitize_affiliate_url,
+    finalize_caption,
     sanitize_brief_text_fields,
 )
 from instagram_ai_factory.models import ContentBrief, ContentPackage
 
-PROMPT_VERSION = "1.0"
+PROMPT_VERSION = "2.0"
 OPENAI_MODEL = "gpt-5.6-sol"
 MAX_OUTPUT_TOKENS = 6000
 IDEA_MAX_LENGTH = 2000
 SCRIPT_MAX_LENGTH = 6000
-CAPTION_MAX_LENGTH = 2200
 RESPONSE_FIELDS = ("idea", "script", "caption")
 RESPONSE_FIELD_LIMITS = {
     "idea": IDEA_MAX_LENGTH,
@@ -24,11 +25,36 @@ RESPONSE_FIELD_LIMITS = {
     "caption": CAPTION_MAX_LENGTH,
 }
 
-SYSTEM_PROMPT = """Create an Instagram affiliate content package in Polish.
-Return an idea, a script, and a caption ready for human review.
-Use only information from the brief. Do not invent product claims.
-Do not include URLs or Markdown links. The application appends the affiliate URL.
-Return only data matching the required JSON schema."""
+SYSTEM_PROMPT = """Twórz po polsku pakiet treści afiliacyjnej na Instagram.
+Zwróć idea, script i caption gotowe do ręcznej weryfikacji.
+
+Cel treści:
+- Zacznij od mocnego, ale uczciwego hooka.
+- Skup się na jednym konkretnym problemie odbiorcy.
+- Wprowadź produkt naturalnie i pokaż jedną główną korzyść.
+- Przygotuj prosty scenariusz możliwy do nagrania jako krótka rolka.
+- Zakończ naturalnym CTA bez nachalnej sprzedaży.
+- W CTA nie używaj technicznych określeń „link afiliacyjny” ani „afiliacja”;
+  informacja komercyjna jest dodawana przez aplikację.
+- Napisz caption, który nie kopiuje skryptu słowo w słowo.
+
+Struktura script: hook, problem, rozwiązanie, korzyść, CTA.
+
+Jakość:
+- Używaj prostego, naturalnego języka i krótkich zdań.
+- Unikaj pustych sloganów marketingowych i nadmiernej liczby emoji.
+- Nie składaj obietnic niepopartych briefem.
+
+Compliance dla rynku polskiego:
+- Używaj wyłącznie informacji znajdujących się w briefie.
+- Nie wymyślaj cech produktu ani doświadczeń autora.
+- Nie twórz fikcyjnych opinii ani testimoniali.
+- Nie gwarantuj wyników.
+- Nie twórz fałszywej presji ani sztucznej pilności.
+- Nie twórz twierdzeń medycznych, prawnych ani finansowych bez danych z briefu.
+
+Nie dodawaj URL, linków Markdown ani oznaczenia afiliacyjnego. Aplikacja dodaje je
+deterministycznie. Zwróć wyłącznie dane zgodne z wymaganym schematem JSON."""
 
 RESPONSE_FORMAT = {
     "type": "json_schema",
@@ -64,6 +90,10 @@ def build_model_input(brief: ContentBrief) -> list[dict[str, str]]:
     if brief.affiliate_url in json.dumps(model_input, ensure_ascii=False):
         raise OpenAIContentGenerationError(
             "Affiliate URL could not be removed from the model input."
+        )
+    if AFFILIATE_DISCLOSURE in json.dumps(model_input, ensure_ascii=False):
+        raise OpenAIContentGenerationError(
+            "Affiliate disclosure could not be removed from the model input."
         )
     return model_input
 
@@ -127,27 +157,6 @@ def validate_model_response(raw_response: str) -> dict[str, str]:
     return content
 
 
-def build_caption(caption: str, affiliate_url: str) -> str:
-    """Create a clean caption containing the affiliate URL exactly once."""
-    caption_without_url = sanitize_affiliate_url(caption, affiliate_url)
-    normalized_lines = [
-        " ".join(line.split()) for line in caption_without_url.splitlines()
-    ]
-    cleaned_lines: list[str] = []
-    for line in normalized_lines:
-        if line:
-            cleaned_lines.append(line)
-        elif cleaned_lines and cleaned_lines[-1]:
-            cleaned_lines.append("")
-    while cleaned_lines and not cleaned_lines[-1]:
-        cleaned_lines.pop()
-
-    cleaned_caption = "\n".join(cleaned_lines)
-    if cleaned_caption:
-        return f"{cleaned_caption}\n\n{affiliate_url}\n"
-    return f"{affiliate_url}\n"
-
-
 def generate_openai_content_package(brief: ContentBrief) -> ContentPackage:
     """Generate and map one OpenAI response to the package contract."""
     if not os.getenv("OPENAI_API_KEY", "").strip():
@@ -175,7 +184,7 @@ def generate_openai_content_package(brief: ContentBrief) -> ContentPackage:
         "prompt_version": PROMPT_VERSION,
         "model": OPENAI_MODEL,
     }
-    caption = build_caption(content["caption"], brief.affiliate_url)
+    caption = finalize_caption(content["caption"], brief.affiliate_url)
 
     return ContentPackage(
         content_id=content_id,

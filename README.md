@@ -12,6 +12,7 @@ Na tym etapie projekt zapewnia pierwszy działający przepływ produktu:
 - walidację briefu afiliacyjnego zapisanego jako JSON,
 - domyślne, deterministyczne tworzenie treści z prostych szablonów,
 - opcjonalne tworzenie treści przez OpenAI z ustrukturyzowaną odpowiedzią,
+- deterministyczne oznaczenie polskiej treści afiliacyjnej w każdym captionie,
 - zapis `idea.md`, `script.md`, `caption.md` i `metadata.json`,
 - ochronę istniejących pakietów przed niejawnym nadpisaniem,
 - CLI uruchamiające cały przepływ,
@@ -138,7 +139,8 @@ Brief JSON wymaga niepustych pól tekstowych:
 Nieznane pola są odrzucane, aby kontrakt wejściowy pozostawał jednoznaczny.
 Adres afiliacyjny jest zapisywany wyłącznie w `caption.md` i `metadata.json`.
 Nie jest przekazywany do modelu OpenAI; aplikacja dopisuje go do zwróconego
-opisu dopiero po zweryfikowaniu odpowiedzi.
+opisu dopiero po zweryfikowaniu odpowiedzi. Obecnie wspieranym rynkiem
+compliance jest Polska.
 
 ## Pakiet wynikowy
 
@@ -146,7 +148,7 @@ Każdy pakiet zawiera:
 
 - `idea.md` — pomysł i kontekst treści,
 - `script.md` — prosty scenariusz,
-- `caption.md` — opis, CTA i adres afiliacyjny,
+- `caption.md` — oznaczenie afiliacyjne, opis, CTA i adres afiliacyjny,
 - `metadata.json` — identyfikator, dane briefu i informację o metodzie generowania.
 
 `content_id` jest deterministyczny i bezpieczny jako nazwa katalogu. Powstaje
@@ -159,6 +161,21 @@ Generator OpenAI używa jednego modelu i wymaga odpowiedzi JSON z niepustymi
 polami `idea`, `script` oraz `caption`. Jego metadane zawierają pełny brief,
 `generation_method`, `prompt_version` i `model`, ale nie zawierają klucza API
 ani surowej odpowiedzi usługi.
+
+Każdy caption — niezależnie od wybranego generatora — ma deterministyczny układ:
+
+```text
+REKLAMA | Link afiliacyjny
+
+[treść captionu]
+
+[affiliate_url]
+```
+
+Oznaczenie i link są dodawane przez aplikację dokładnie raz. Model nie odpowiada
+za ich obecność i nie otrzymuje ani adresu afiliacyjnego, ani tekstu oznaczenia.
+Prompt 2.0 generuje po polsku i zawiera zasady jakości oraz compliance dla rynku
+polskiego, ale wynik nadal wymaga ręcznej weryfikacji przed publikacją.
 
 ## Testy i jakość kodu
 
