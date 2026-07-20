@@ -52,7 +52,8 @@ data/output/<research_id>/research.json
 - `validation.py` wczytuje JSON i egzekwuje kontrakt briefu.
 - `research_validation.py` waliduje wejście researchu, surowych kandydatów i
   końcowy kontrakt rankingu.
-- `research_scoring.py` normalizuje wagi, liczy `total_score` i rozstrzyga remisy.
+- `research_scoring.py` stosuje jawne wagi, liczy `total_score` i rozstrzyga
+  remisy.
 - `research_generator.py` tworzy pięć deterministycznych pomysłów albo deleguje
   jedno wywołanie do generatora OpenAI, a następnie nadaje ID i rekomendację.
 - `openai_research_generator.py` definiuje osobny prompt researchu, ścisły JSON
@@ -114,12 +115,14 @@ nieznane sygnały, niepoprawne typy, zakresy i kąty treści. Rationale musi oso
 oznaczyć „Obserwacja z danych” oraz „Wniosek modelu”. Prompt zabrania wymyślania
 dowodów trendu i wymaga obniżenia `compliance_safety` przy ryzykownych obietnicach.
 
-Wagi wejściowe z wymagań — 25, 25, 15, 10, do 20 dla platform oraz 15 — sumują
-się nominalnie do 110. Aplikacja zachowuje te proporcje i normalizuje aktywne wagi
-do dokładnie 100%. Przy jednej platformie dostaje ona cały udział platformowy;
-przy dwóch udział dzieli się między Instagram i TikTok. Wynik jest zaokrąglany
-do liczby całkowitej. Remisy rozstrzygają kolejno `product_fit`,
-`compliance_safety` i rosnące `idea_id`.
+Jawne wagi są decyzją aplikacji i sumują się bez normalizacji do dokładnie 100%:
+`trend_fit` 20%, `product_fit` 25%, `hook_strength` 15%, `production_ease` 10%,
+platform fit łącznie 15% oraz `compliance_safety` 15%. Przy jednej platformie jej
+pole otrzymuje pełne 15%, a drugie 0%. Przy Instagramie i TikToku oba pola mają
+po 7,5%. Taki kontrakt usuwa niejednoznaczność wcześniejszych wag nominalnych i
+pozwala bezpośrednio audytować obliczenie. Wynik jest zaokrąglany do liczby
+całkowitej. Remisy rozstrzygają kolejno `product_fit`, `compliance_safety` i
+rosnące `idea_id`.
 
 Research jest heurystyką do ręcznej oceny, nie predykcją viralu. W tej wersji
 sygnały są wyłącznie ręczne. Instagram, TikTok i Google Trends mogą stać się

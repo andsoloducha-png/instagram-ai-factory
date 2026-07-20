@@ -171,9 +171,12 @@ punktacji, obliczony przez aplikację `total_score` i dokładnie jedną rekomend
 Model OpenAI nie może podać `total_score`, rekomendacji ani wymyślać dowodów.
 `prompt_version` występuje tylko dla wyniku OpenAI.
 
-Punktacja jest heurystyką porównawczą, a nie prognozą zasięgu. Wskazane wagi
-cech i platform są traktowane jako proporcje, a następnie normalizowane do 100%.
-System nie twierdzi, że przewiduje virale; wynik wymaga oceny człowieka.
+Punktacja jest heurystyką porównawczą, a nie prognozą zasięgu. Jawne wagi sumują
+się do 100%: `trend_fit` 20%, `product_fit` 25%, `hook_strength` 15%,
+`production_ease` 10%, platform fit łącznie 15% i `compliance_safety` 15%.
+Przy jednej platformie otrzymuje ona pełne 15%; przy Instagramie i TikToku każda
+otrzymuje 7,5%. System nie twierdzi, że przewiduje virale; wynik wymaga oceny
+człowieka.
 
 ## Kontrakt briefu
 

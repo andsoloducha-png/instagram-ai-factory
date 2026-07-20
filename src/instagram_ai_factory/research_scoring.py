@@ -7,7 +7,7 @@ from instagram_ai_factory.models import (
 )
 
 BASE_SCORE_WEIGHTS = {
-    "trend_fit": 25.0,
+    "trend_fit": 20.0,
     "product_fit": 25.0,
     "hook_strength": 15.0,
     "production_ease": 10.0,
@@ -16,21 +16,18 @@ BASE_SCORE_WEIGHTS = {
 
 
 def score_weights(platforms: tuple[Platform, ...]) -> dict[str, float]:
-    """Return requested relative weights normalized to exactly 100 percent."""
+    """Return explicit weights that sum to exactly 100 percent."""
     if not platforms or not set(platforms) <= {"instagram", "tiktok"}:
         raise ValueError("At least one supported platform is required for scoring.")
 
-    raw_weights = {
+    platform_weight = 15.0 if len(platforms) == 1 else 7.5
+    return {
         **BASE_SCORE_WEIGHTS,
-        "platform_fit_instagram": 10.0 if "instagram" in platforms else 0.0,
-        "platform_fit_tiktok": 10.0 if "tiktok" in platforms else 0.0,
+        "platform_fit_instagram": (
+            platform_weight if "instagram" in platforms else 0.0
+        ),
+        "platform_fit_tiktok": platform_weight if "tiktok" in platforms else 0.0,
     }
-    if len(platforms) == 1:
-        selected_key = f"platform_fit_{platforms[0]}"
-        raw_weights[selected_key] = 20.0
-
-    raw_total = sum(raw_weights.values())
-    return {name: weight * 100.0 / raw_total for name, weight in raw_weights.items()}
 
 
 def calculate_total_score(

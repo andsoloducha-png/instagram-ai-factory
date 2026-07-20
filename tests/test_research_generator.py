@@ -52,18 +52,54 @@ def test_total_score_is_application_calculated(
         )
 
 
-def test_platform_selection_changes_normalized_weights() -> None:
-    """One selected platform should receive the full platform allocation."""
+def test_platform_selection_uses_explicit_weights_summing_to_100() -> None:
+    """Platform allocation should follow the explicit 15 percent contract."""
     both = score_weights(("instagram", "tiktok"))
     instagram_only = score_weights(("instagram",))
     tiktok_only = score_weights(("tiktok",))
 
-    assert round(sum(both.values()), 10) == 100
-    assert round(sum(instagram_only.values()), 10) == 100
-    assert instagram_only["platform_fit_instagram"] > both["platform_fit_instagram"]
-    assert instagram_only["platform_fit_tiktok"] == 0
-    assert tiktok_only["platform_fit_instagram"] == 0
-    assert tiktok_only["platform_fit_tiktok"] > both["platform_fit_tiktok"]
+    common_weights = {
+        "trend_fit": 20.0,
+        "product_fit": 25.0,
+        "hook_strength": 15.0,
+        "production_ease": 10.0,
+        "compliance_safety": 15.0,
+    }
+    assert both == {
+        **common_weights,
+        "platform_fit_instagram": 7.5,
+        "platform_fit_tiktok": 7.5,
+    }
+    assert instagram_only == {
+        **common_weights,
+        "platform_fit_instagram": 15.0,
+        "platform_fit_tiktok": 0.0,
+    }
+    assert tiktok_only == {
+        **common_weights,
+        "platform_fit_instagram": 0.0,
+        "platform_fit_tiktok": 15.0,
+    }
+    assert sum(both.values()) == 100
+    assert sum(instagram_only.values()) == 100
+    assert sum(tiktok_only.values()) == 100
+
+
+def test_total_score_uses_explicit_weights() -> None:
+    """The application should round the explicit weighted sum half up."""
+    scores = ResearchRawScores(
+        trend_fit=100,
+        product_fit=80,
+        hook_strength=60,
+        production_ease=40,
+        platform_fit_instagram=100,
+        platform_fit_tiktok=0,
+        compliance_safety=20,
+    )
+
+    assert calculate_total_score(scores, ("instagram", "tiktok")) == 64
+    assert calculate_total_score(scores, ("instagram",)) == 71
+    assert calculate_total_score(scores, ("tiktok",)) == 56
 
 
 def make_ranked_idea(
