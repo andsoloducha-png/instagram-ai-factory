@@ -1,0 +1,30 @@
+{
+  "niche": "produktywność i organizacja pracy",
+  "audience": "osoby pracujące zdalnie, które mają wiele równoległych zadań",
+  "audience_problem": "trudność z wyborem najważniejszych zadań na dany dzień",
+  "product_name": "Planer Skupienia",
+  "product_description": "papierowy planer pomagający wybrać trzy priorytety i zaplanować bloki skupienia",
+  "market": "PL",
+  "platforms": [
+    "instagram",
+    "tiktok"
+  ],
+  "trend_signals": [
+    {
+      "source": "manual",
+      "topic": "trzy priorytety dnia",
+      "description": "W ręcznie przygotowanym materiale testowym powtarza się zainteresowanie ograniczaniem listy zadań do trzech priorytetów.",
+      "freshness_score": 78,
+      "momentum_score": 74,
+      "evidence": "Fikcyjna obserwacja demonstracyjna przygotowana wyłącznie na potrzeby przykładu MVP."
+    },
+    {
+      "source": "manual",
+      "topic": "krótkie bloki skupienia",
+      "description": "Ręczny sygnał testowy wskazuje na formaty pokazujące prosty podział pracy na krótkie bloki.",
+      "freshness_score": 71,
+      "momentum_score": 69,
+      "evidence": "Fikcyjny sygnał bez odniesienia do rzeczywistych twórców, profili ani statystyk platform."
+    }
+  ]
+}
