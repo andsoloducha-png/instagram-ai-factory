@@ -2,10 +2,12 @@
 
 import json
 import re
+import shutil
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
-from instagram_ai_factory.models import ContentPackage, ResearchResult
+from instagram_ai_factory.models import CampaignPackage, ContentPackage, ResearchResult
 
 SAFE_CONTENT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,78}[a-z0-9]")
 
@@ -91,3 +93,100 @@ def write_research_result(
         f"{research_json}\n", encoding="utf-8"
     )
     return result_path
+
+
+def ensure_campaign_output_available(
+    campaign_id: str,
+    output_root: Path,
+    *,
+    overwrite: bool,
+) -> Path:
+    """Validate a campaign target before generators perform expensive work."""
+    if SAFE_CONTENT_ID.fullmatch(campaign_id) is None:
+        raise ValueError("Campaign ID is not safe for use as a directory name.")
+
+    campaign_path = output_root / campaign_id
+    if campaign_path.exists() and not campaign_path.is_dir():
+        raise NotADirectoryError(f"Output path is not a directory: {campaign_path}.")
+    if campaign_path.exists() and not overwrite:
+        raise FileExistsError(
+            f"Campaign package already exists: {campaign_path}. "
+            "Use --overwrite to replace it."
+        )
+    return campaign_path
+
+
+def _campaign_files(package: CampaignPackage) -> dict[str, str]:
+    return {
+        "research.json": json.dumps(
+            research_result_to_dict(package.research),
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        "idea.md": package.content.idea,
+        "script.md": package.content.script,
+        "caption.md": package.content.caption,
+        "metadata.json": json.dumps(
+            package.content.metadata,
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+    }
+
+
+def write_campaign_package(
+    package: CampaignPackage,
+    output_root: Path,
+    *,
+    overwrite: bool = False,
+) -> Path:
+    """Stage all five files, then replace the campaign directory as one unit."""
+    campaign_path = ensure_campaign_output_available(
+        package.campaign_id, output_root, overwrite=overwrite
+    )
+    output_root.mkdir(parents=True, exist_ok=True)
+    staged_path = Path(
+        tempfile.mkdtemp(prefix=f".{package.campaign_id}-", dir=output_root)
+    )
+    try:
+        for filename, content in _campaign_files(package).items():
+            (staged_path / filename).write_text(content, encoding="utf-8")
+    except OSError:
+        shutil.rmtree(staged_path, ignore_errors=True)
+        raise
+
+    try:
+        ensure_campaign_output_available(
+            package.campaign_id, output_root, overwrite=overwrite
+        )
+    except (FileExistsError, NotADirectoryError):
+        shutil.rmtree(staged_path, ignore_errors=True)
+        raise
+
+    if not campaign_path.exists():
+        try:
+            staged_path.replace(campaign_path)
+        except OSError:
+            shutil.rmtree(staged_path, ignore_errors=True)
+            raise
+        return campaign_path
+
+    backup_path = Path(
+        tempfile.mkdtemp(
+            prefix=f".{package.campaign_id}-backup-", dir=output_root
+        )
+    )
+    backup_path.rmdir()
+    campaign_path.replace(backup_path)
+    try:
+        staged_path.replace(campaign_path)
+    except OSError:
+        backup_path.replace(campaign_path)
+        shutil.rmtree(staged_path, ignore_errors=True)
+        raise
+    shutil.rmtree(backup_path)
+    return campaign_path

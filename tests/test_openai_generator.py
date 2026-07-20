@@ -43,8 +43,8 @@ def valid_model_response() -> str:
     )
 
 
-def test_prompt_v2_contains_quality_and_polish_compliance_rules() -> None:
-    """Prompt 2.0 should encode the required Polish quality and compliance rules."""
+def test_prompt_v3_contains_quality_compliance_and_research_rules() -> None:
+    """Prompt 3.0 should preserve compliance and bind selected research."""
     required_fragments = (
         "Twórz po polsku",
         "mocnego, ale uczciwego hooka",
@@ -66,9 +66,19 @@ def test_prompt_v2_contains_quality_and_polish_compliance_rules() -> None:
         "fałszywej presji ani sztucznej pilności",
         "twierdzeń medycznych, prawnych ani finansowych",
         "wyłącznie informacji znajdujących się w briefie",
+        "Nie przypisuj autorowi pierwszoosobowych doświadczeń",
+        "selected_research_idea",
+        "Rozwiń dokładnie jego główny concept",
+        "zachowaj content_angle",
+        "Oprzyj otwarcie na rekomendowanym hooku",
+        "nie zmieniaj sensu",
+        "Nie wybieraj innego głównego konceptu",
+        "nie wymyślaj nowych dowodów trendu",
+        "total_score wyłącznie jako heurystykę",
+        "Nie wspominaj odbiorcy o scoringu, research_id, signal_id",
     )
 
-    assert PROMPT_VERSION == "2.0"
+    assert PROMPT_VERSION == "3.0"
     assert AFFILIATE_DISCLOSURE not in SYSTEM_PROMPT
     for fragment in required_fragments:
         assert fragment in SYSTEM_PROMPT

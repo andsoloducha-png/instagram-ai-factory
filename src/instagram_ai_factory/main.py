@@ -5,12 +5,17 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from instagram_ai_factory.campaign import CampaignValidationError
 from instagram_ai_factory.generator import GENERATOR_NAMES
 from instagram_ai_factory.openai_generator import OpenAIContentGenerationError
 from instagram_ai_factory.openai_research_generator import (
     OpenAIResearchGenerationError,
 )
-from instagram_ai_factory.pipeline import run_pipeline, run_research_pipeline
+from instagram_ai_factory.pipeline import (
+    run_campaign_pipeline,
+    run_pipeline,
+    run_research_pipeline,
+)
 from instagram_ai_factory.research_generator import RESEARCH_GENERATOR_NAMES
 from instagram_ai_factory.research_validation import ResearchValidationError
 from instagram_ai_factory.validation import BriefValidationError
@@ -70,6 +75,40 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Explicitly allow replacing an existing research result.",
     )
+
+    campaign_parser = subparsers.add_parser(
+        "create-content",
+        description="Create one campaign from research and a content brief.",
+    )
+    campaign_parser.add_argument(
+        "--research-input",
+        required=True,
+        type=Path,
+        help="Path to a research JSON input.",
+    )
+    campaign_parser.add_argument(
+        "--brief-input",
+        required=True,
+        type=Path,
+        help="Path to a content brief JSON input.",
+    )
+    campaign_parser.add_argument(
+        "--research-generator",
+        choices=RESEARCH_GENERATOR_NAMES,
+        default="template",
+        help="Research generator to use (default: template).",
+    )
+    campaign_parser.add_argument(
+        "--content-generator",
+        choices=GENERATOR_NAMES,
+        default="template",
+        help="Content generator to use (default: template).",
+    )
+    campaign_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Explicitly allow replacing an existing campaign package.",
+    )
     return parser
 
 
@@ -90,15 +129,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 generator_name=args.generator,
                 overwrite=args.overwrite,
             )
-        else:
+        elif args.command == "research":
             result_path = run_research_pipeline(
                 args.input,
                 args.output_dir,
                 generator_name=args.generator,
                 overwrite=args.overwrite,
             )
+        else:
+            result_path = run_campaign_pipeline(
+                args.research_input,
+                args.brief_input,
+                Path("data/output"),
+                research_generator_name=args.research_generator,
+                content_generator_name=args.content_generator,
+                overwrite=args.overwrite,
+            )
     except (
         BriefValidationError,
+        CampaignValidationError,
         OpenAIContentGenerationError,
         ResearchValidationError,
         OpenAIResearchGenerationError,
