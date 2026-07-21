@@ -55,6 +55,11 @@ CTA_QUERY_PATTERN = re.compile(
     r"\b(?:kliknij|kup|zamów|sprawdź|link|click|buy|order|shop|cta)\b",
     re.IGNORECASE,
 )
+PRODUCT_IMAGE_RECORDED_MOTION_PATTERN = re.compile(
+    r"\b(?:wpisuje|pisze|wskazuje|przewraca|otwiera|zamyka)\b"
+    r"|\bprzesuwa\s+dłonią\b",
+    re.IGNORECASE,
+)
 
 
 class VideoPlanValidationError(ValueError):
@@ -162,6 +167,13 @@ def _validate_scene(
     asset_strategy = scene_data["asset_strategy"]
     if asset_strategy not in ASSET_STRATEGIES:
         raise VideoPlanValidationError("Unsupported asset_strategy.")
+    if asset_strategy == "product_image" and (
+        PRODUCT_IMAGE_RECORDED_MOTION_PATTERN.search(visual_action)
+    ):
+        raise VideoPlanValidationError(
+            "product_image visual_action must describe a static-image treatment, "
+            "not an action requiring recorded motion."
+        )
     transition = scene_data["transition"]
     if transition not in TRANSITIONS:
         raise VideoPlanValidationError("Unsupported transition.")
@@ -381,14 +393,14 @@ def generate_template_video_plan(
             _short_text(clean(brief.product_description), 12),
             _short_text(clean(brief.product_name), 6),
             "Zdjęcie produktu na neutralnym biurku, bez obietnicy rezultatu.",
-            "Dłoń pokazuje produkt w jednym spokojnym ruchu.",
+            "Powolne przybliżenie podkreśla produkt.",
             "product on desk with hands demonstrating one feature",
         ),
         (
             "Jeśli chcesz zobaczyć produkt, sprawdź link poniżej.",
             "Sprawdź link poniżej",
             "Produkt obok telefonu z neutralnym ekranem, bez pełnego adresu URL.",
-            "Dłoń przesuwa produkt do środka bezpiecznego obszaru.",
+            "Delikatny pan kończy się na produkcie w bezpiecznym obszarze.",
             "product beside a phone on a clean neutral desk",
         ),
     )

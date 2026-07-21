@@ -101,6 +101,45 @@ def test_unknown_scene_enums_are_rejected(
         validate(data)
 
 
+def test_product_image_accepts_static_zoom_action() -> None:
+    """A product photo may use a renderer-owned camera treatment."""
+    data = valid_plan_data()
+    data["scenes"][0]["asset_strategy"] = "product_image"
+    data["scenes"][0]["visual_action"] = "Powolne przybliżenie produktu."
+
+    plan = validate(data)
+
+    assert plan.scenes[0].asset_strategy == "product_image"
+    assert plan.scenes[0].visual_action == "Powolne przybliżenie produktu."
+
+
+@pytest.mark.parametrize(
+    "visual_action",
+    ["Dłoń wpisuje zadanie.", "DŁOŃ WSKAZUJE PRODUKT."],
+)
+def test_product_image_rejects_actions_requiring_recorded_motion(
+    visual_action: str,
+) -> None:
+    """A static product photo must not promise movement present only in video."""
+    data = valid_plan_data()
+    data["scenes"][0]["asset_strategy"] = "product_image"
+    data["scenes"][0]["visual_action"] = visual_action
+
+    with pytest.raises(VideoPlanValidationError, match="product_image"):
+        validate(data)
+
+
+def test_stock_video_accepts_hand_motion() -> None:
+    """Recorded stock footage may explicitly contain a moving hand."""
+    data = valid_plan_data()
+    data["scenes"][0]["asset_strategy"] = "stock_video"
+    data["scenes"][0]["visual_action"] = "Dłoń wpisuje zadanie."
+
+    plan = validate(data)
+
+    assert plan.scenes[0].visual_action == "Dłoń wpisuje zadanie."
+
+
 def test_missing_additional_and_wrong_typed_fields_are_rejected() -> None:
     """The local contract should remain strict beyond Structured Outputs."""
     missing = valid_plan_data()

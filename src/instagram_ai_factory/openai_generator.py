@@ -92,6 +92,18 @@ Jeśli dane wejściowe zawierają selected_research_idea:
   safe_zone=true.
 - Nie opieraj scen na cudzym znaku towarowym lub materiale bez licencji i nie
   pokazuj efektu, którego produkt nie gwarantuje.
+- Dopasuj visual_action do asset_strategy:
+  - product_image oznacza statyczny produkt lub zdjęcie. Dozwolone są zoom, pan,
+    crop, podświetlenie elementu i animacja tekstu. Nie opisuj wpisywania,
+    przewracania stron, wskazywania dłonią ani innych działań wymagających
+    ruchomego nagrania.
+  - stock_video może zawierać ruch dłoni, przedmiotów i kamery, ale nie może
+    udawać konkretnego produktu, jeśli stock faktycznie go nie przedstawia.
+  - screen_recording opisuje wyłącznie działania wykonywane na ekranie aplikacji
+    lub strony.
+  - generated_image jest statyczną sceną, która może otrzymać zoom lub pan; nie
+    opisuj rzeczywistego ruchu postaci jako części źródłowego assetu.
+  - text_animation opisuje ruch tekstu, ikon lub prostych kształtów.
 - Pierwsza scena realizuje rekomendowany hook, zatrzymuje uwagę w pierwszych
   2–3 sekundach i jest czytelna bez dźwięku.
 - Ostatnia scena ma naturalne CTA bez określeń „link afiliacyjny” i „afiliacja”
