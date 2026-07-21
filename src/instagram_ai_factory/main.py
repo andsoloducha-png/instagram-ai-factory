@@ -5,6 +5,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from instagram_ai_factory.asset_errors import AssetPipelineError
+from instagram_ai_factory.asset_pipeline import prepare_assets
 from instagram_ai_factory.campaign import CampaignValidationError
 from instagram_ai_factory.generator import GENERATOR_NAMES
 from instagram_ai_factory.openai_generator import OpenAIContentGenerationError
@@ -110,6 +112,44 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Explicitly allow replacing an existing campaign package.",
     )
+
+    assets_parser = subparsers.add_parser(
+        "prepare-assets",
+        description="Materialize scene assets for an existing campaign.",
+    )
+    assets_parser.add_argument(
+        "--campaign-dir",
+        required=True,
+        type=Path,
+        help="Path to a campaign containing video_plan.json.",
+    )
+    assets_parser.add_argument(
+        "--provider",
+        choices=("fixture", "pexels"),
+        default="fixture",
+        help="Stock provider to use (default: fixture).",
+    )
+    assets_parser.add_argument(
+        "--product-assets",
+        type=Path,
+        help="Optional directory containing local product images.",
+    )
+    assets_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Explicitly replace an existing asset package atomically.",
+    )
+    assets_parser.add_argument(
+        "--require-all-assets",
+        action="store_true",
+        help="Fail if any scene is deferred, missing or failed.",
+    )
+    assets_parser.add_argument(
+        "--max-candidates",
+        type=int,
+        default=5,
+        help="Maximum Pexels search results from 1 to 20 (default: 5).",
+    )
     return parser
 
 
@@ -137,7 +177,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 generator_name=args.generator,
                 overwrite=args.overwrite,
             )
-        else:
+        elif args.command == "create-content":
             result_path = run_campaign_pipeline(
                 args.research_input,
                 args.brief_input,
@@ -145,6 +185,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 research_generator_name=args.research_generator,
                 content_generator_name=args.content_generator,
                 overwrite=args.overwrite,
+            )
+        else:
+            result_path = prepare_assets(
+                args.campaign_dir,
+                provider=args.provider,
+                product_assets=args.product_assets,
+                overwrite=args.overwrite,
+                require_all_assets=args.require_all_assets,
+                max_candidates=args.max_candidates,
             )
     except (
         BriefValidationError,
@@ -155,6 +204,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         VideoPlanValidationError,
         FileExistsError,
         OSError,
+        AssetPipelineError,
     ) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
