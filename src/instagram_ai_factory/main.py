@@ -19,6 +19,7 @@ from instagram_ai_factory.pipeline import (
 from instagram_ai_factory.research_generator import RESEARCH_GENERATOR_NAMES
 from instagram_ai_factory.research_validation import ResearchValidationError
 from instagram_ai_factory.validation import BriefValidationError
+from instagram_ai_factory.video_plan import VideoPlanValidationError
 
 READY_MESSAGE = "Instagram AI Factory – MVP environment ready"
 
@@ -151,6 +152,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         OpenAIContentGenerationError,
         ResearchValidationError,
         OpenAIResearchGenerationError,
+        VideoPlanValidationError,
         FileExistsError,
         OSError,
     ) as error:

@@ -15,10 +15,19 @@ from instagram_ai_factory.generator import (
 from instagram_ai_factory.models import (
     ContentBrief,
     ContentPackage,
+    Platform,
     SelectedResearchIdea,
+    VideoPlan,
+)
+from instagram_ai_factory.video_plan import (
+    ASSET_STRATEGIES,
+    TEXT_POSITIONS,
+    TRANSITIONS,
+    VideoPlanValidationError,
+    validate_video_plan,
 )
 
-PROMPT_VERSION = "3.0"
+PROMPT_VERSION = "4.0"
 OPENAI_MODEL = "gpt-5.6-sol"
 MAX_OUTPUT_TOKENS = 6000
 IDEA_MAX_LENGTH = 2000
@@ -69,6 +78,39 @@ Jeśli dane wejściowe zawierają selected_research_idea:
 - Traktuj total_score wyłącznie jako heurystykę, nigdy jako gwarancję skuteczności.
 - Nie wspominaj odbiorcy o scoringu, research_id, signal_id ani innych danych
   technicznych.
+- Zwróć także video_plan spójny z idea i script oraz wybranym research idea.
+- Zaplanuj pionowy film 9:16 trwający 15–30 sekund i zawierający 4–7
+  ciągłych scen po 2–8 sekund.
+- Voiceover i krótki tekst ekranowy mają być po polsku. Voiceover nie może
+  przekraczać 3 słów na sekundę sceny, a tekst ekranowy 80 znaków i 12 słów.
+- asset_search_query ma opisywać potrzebny obraz lub jedną czynność, mieć do
+  120 znaków i nie zawierać URL-i, hashtagów ani CTA.
+- Projektuj faceless content możliwy do wykonania z użyciem dłoni, produktu,
+  biurka, stock video, screen recordingu, animacji tekstu lub generowanych obrazów.
+- Nie wymagaj twarzy, mówienia do kamery, testimonialu ani prywatnej przestrzeni.
+- Każda scena ma jedną dominującą czynność, prostą scenografię, realny asset i
+  safe_zone=true.
+- Nie opieraj scen na cudzym znaku towarowym lub materiale bez licencji i nie
+  pokazuj efektu, którego produkt nie gwarantuje.
+- Dopasuj visual_action do asset_strategy:
+  - product_image oznacza statyczny produkt lub zdjęcie. Dozwolone są zoom, pan,
+    crop, podświetlenie elementu i animacja tekstu. Nie opisuj wpisywania,
+    przewracania stron, wskazywania dłonią ani innych działań wymagających
+    ruchomego nagrania.
+  - stock_video może zawierać ruch dłoni, przedmiotów i kamery, ale nie może
+    udawać konkretnego produktu, jeśli stock faktycznie go nie przedstawia.
+  - screen_recording opisuje wyłącznie działania wykonywane na ekranie aplikacji
+    lub strony.
+  - generated_image jest statyczną sceną, która może otrzymać zoom lub pan; nie
+    opisuj rzeczywistego ruchu postaci jako części źródłowego assetu.
+  - text_animation opisuje ruch tekstu, ikon lub prostych kształtów.
+- Pierwsza scena realizuje rekomendowany hook, zatrzymuje uwagę w pierwszych
+  2–3 sekundach i jest czytelna bez dźwięku.
+- Ostatnia scena ma naturalne CTA bez określeń „link afiliacyjny” i „afiliacja”
+  w voiceoverze lub tekście ekranowym oraz bez pełnego adresu URL.
+- Nie ujawniaj identyfikatorów, scoringu ani danych technicznych w treści scen.
+- Nie wymyślaj właściwości produktu, dowodów trendu ani gwarantowanych efektów.
+- Nie zwracaj full_voiceover; aplikacja zbuduje go z voiceoverów scen.
 
 Nie dodawaj URL, linków Markdown ani oznaczenia afiliacyjnego. Aplikacja dodaje je
 deterministycznie. Zwróć wyłącznie dane zgodne z wymaganym schematem JSON."""
@@ -89,6 +131,96 @@ RESPONSE_FORMAT = {
     },
 }
 
+VIDEO_SCENE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "scene_number": {"type": "integer"},
+        "start_seconds": {"type": "integer"},
+        "duration_seconds": {"type": "integer"},
+        "visual_description": {"type": "string"},
+        "visual_action": {"type": "string"},
+        "asset_strategy": {"type": "string", "enum": sorted(ASSET_STRATEGIES)},
+        "asset_search_query": {
+            "type": "string",
+        },
+        "voiceover": {"type": "string"},
+        "on_screen_text": {
+            "type": "string",
+        },
+        "transition": {"type": "string", "enum": sorted(TRANSITIONS)},
+        "text_position": {"type": "string", "enum": sorted(TEXT_POSITIONS)},
+        "safe_zone": {"type": "boolean"},
+    },
+    "required": [
+        "scene_number",
+        "start_seconds",
+        "duration_seconds",
+        "visual_description",
+        "visual_action",
+        "asset_strategy",
+        "asset_search_query",
+        "voiceover",
+        "on_screen_text",
+        "transition",
+        "text_position",
+        "safe_zone",
+    ],
+    "additionalProperties": False,
+}
+
+VIDEO_PLAN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "format": {"type": "string", "enum": ["short_form_vertical"]},
+        "aspect_ratio": {"type": "string", "enum": ["9:16"]},
+        "width": {"type": "integer", "enum": [1080]},
+        "height": {"type": "integer", "enum": [1920]},
+        "duration_seconds": {"type": "integer"},
+        "platforms": {
+            "type": "array",
+            "items": {"type": "string", "enum": ["instagram", "tiktok"]},
+        },
+        "language": {"type": "string", "enum": ["pl"]},
+        "scenes": {
+            "type": "array",
+            "items": VIDEO_SCENE_SCHEMA,
+        },
+        "production_notes": {
+            "type": "array",
+            "items": {"type": "string"},
+        },
+    },
+    "required": [
+        "format",
+        "aspect_ratio",
+        "width",
+        "height",
+        "duration_seconds",
+        "platforms",
+        "language",
+        "scenes",
+        "production_notes",
+    ],
+    "additionalProperties": False,
+}
+
+CAMPAIGN_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "name": "affiliate_campaign_content_with_video_plan",
+    "strict": True,
+    "schema": {
+        "type": "object",
+        "properties": {
+            "idea": {"type": "string"},
+            "script": {"type": "string"},
+            "caption": {"type": "string"},
+            "video_plan": VIDEO_PLAN_SCHEMA,
+        },
+        "required": ["idea", "script", "caption", "video_plan"],
+        "additionalProperties": False,
+    },
+}
+
 
 class OpenAIContentGenerationError(RuntimeError):
     """Raised when OpenAI content cannot be generated safely."""
@@ -97,6 +229,7 @@ class OpenAIContentGenerationError(RuntimeError):
 def build_model_input(
     brief: ContentBrief,
     selected_idea: SelectedResearchIdea | None = None,
+    target_platforms: tuple[Platform, ...] | None = None,
 ) -> list[dict[str, str]]:
     """Build model input without the affiliate URL."""
     safe_brief = sanitize_brief_text_fields(brief)
@@ -107,6 +240,7 @@ def build_model_input(
             "selected_research_idea": selected_research_idea_to_dict(
                 selected_idea, brief.affiliate_url
             ),
+            "target_platforms": list(target_platforms or ("instagram",)),
         }
     model_input = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -126,7 +260,11 @@ def build_model_input(
     return model_input
 
 
-def request_openai_content(model_input: list[dict[str, str]]) -> str:
+def request_openai_content(
+    model_input: list[dict[str, str]],
+    *,
+    response_format: dict[str, object] = RESPONSE_FORMAT,
+) -> str:
     """Call the OpenAI Responses API and return its structured text output."""
     try:
         from openai import OpenAI, OpenAIError
@@ -139,7 +277,7 @@ def request_openai_content(model_input: list[dict[str, str]]) -> str:
         response = client.responses.create(
             model=OPENAI_MODEL,
             input=model_input,
-            text={"format": RESPONSE_FORMAT},
+            text={"format": response_format},
             max_output_tokens=MAX_OUTPUT_TOKENS,
         )
         return response.output_text
@@ -185,9 +323,56 @@ def validate_model_response(raw_response: str) -> dict[str, str]:
     return content
 
 
+def validate_campaign_model_response(
+    raw_response: str,
+    *,
+    brief: ContentBrief,
+    selected_idea: SelectedResearchIdea,
+    target_platforms: tuple[Platform, ...],
+) -> tuple[dict[str, str], VideoPlan]:
+    """Validate one combined content and video-plan model response."""
+    try:
+        response_data = json.loads(raw_response)
+    except (json.JSONDecodeError, TypeError) as error:
+        raise OpenAIContentGenerationError(
+            "OpenAI returned an invalid campaign content response."
+        ) from error
+    if not isinstance(response_data, dict) or set(response_data) != {
+        "idea",
+        "script",
+        "caption",
+        "video_plan",
+    }:
+        raise OpenAIContentGenerationError(
+            "OpenAI campaign response must contain exactly idea, script, caption, "
+            "and video_plan."
+        )
+    content_json = json.dumps(
+        {field: response_data[field] for field in RESPONSE_FIELDS},
+        ensure_ascii=False,
+    )
+    content = validate_model_response(content_json)
+    try:
+        video_plan = validate_video_plan(
+            response_data["video_plan"],
+            affiliate_url=brief.affiliate_url,
+            forbidden_identifiers=(
+                selected_idea.research_id,
+                selected_idea.recommended_idea_id,
+            ),
+            expected_platforms=target_platforms or ("instagram",),
+        )
+    except VideoPlanValidationError as error:
+        raise OpenAIContentGenerationError(
+            "OpenAI returned an invalid video production plan."
+        ) from error
+    return content, video_plan
+
+
 def generate_openai_content_package(
     brief: ContentBrief,
     selected_idea: SelectedResearchIdea | None = None,
+    target_platforms: tuple[Platform, ...] | None = None,
 ) -> ContentPackage:
     """Generate and map one OpenAI response to the package contract."""
     if not os.getenv("OPENAI_API_KEY", "").strip():
@@ -195,9 +380,21 @@ def generate_openai_content_package(
             "OPENAI_API_KEY is not set in the environment."
         )
 
-    model_input = build_model_input(brief, selected_idea)
-    raw_response = request_openai_content(model_input)
-    content = validate_model_response(raw_response)
+    model_input = build_model_input(brief, selected_idea, target_platforms)
+    video_plan = None
+    if selected_idea is None:
+        raw_response = request_openai_content(model_input)
+        content = validate_model_response(raw_response)
+    else:
+        raw_response = request_openai_content(
+            model_input, response_format=CAMPAIGN_RESPONSE_FORMAT
+        )
+        content, video_plan = validate_campaign_model_response(
+            raw_response,
+            brief=brief,
+            selected_idea=selected_idea,
+            target_platforms=target_platforms or ("instagram",),
+        )
     url_outside_caption = any(
         brief.affiliate_url in content[field_name]
         for field_name in ("idea", "script")
@@ -223,4 +420,5 @@ def generate_openai_content_package(
         script=f"{content['script']}\n",
         caption=caption,
         metadata=metadata,
+        video_plan=video_plan,
     )

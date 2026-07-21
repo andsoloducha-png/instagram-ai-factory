@@ -10,6 +10,7 @@ from instagram_ai_factory.campaign import CampaignValidationError
 from instagram_ai_factory.generator import AFFILIATE_DISCLOSURE, CAPTION_MAX_LENGTH
 from instagram_ai_factory.main import main
 from instagram_ai_factory.openai_generator import (
+    CAMPAIGN_RESPONSE_FORMAT,
     PROMPT_VERSION,
     OpenAIContentGenerationError,
 )
@@ -73,8 +74,42 @@ def content_response() -> str:
             "idea": "Developed selected idea.",
             "script": "Developed selected hook and content angle.",
             "caption": "A concise caption based on the selected idea.",
+            "video_plan": valid_video_plan_data(),
         }
     )
+
+
+def valid_video_plan_data() -> dict[str, object]:
+    """Return a valid 20-second raw plan as the mocked model would."""
+    scenes = []
+    for number in range(1, 6):
+        scenes.append(
+            {
+                "scene_number": number,
+                "start_seconds": (number - 1) * 4,
+                "duration_seconds": 4,
+                "visual_description": "Faceless vertical desk scene.",
+                "visual_action": "Hands move one object.",
+                "asset_strategy": "stock_video",
+                "asset_search_query": f"hands organize desk scene {number}",
+                "voiceover": f"Krótki tekst sceny numer {number}.",
+                "on_screen_text": f"Scena {number}",
+                "transition": "cut",
+                "text_position": "center",
+                "safe_zone": True,
+            }
+        )
+    return {
+        "format": "short_form_vertical",
+        "aspect_ratio": "9:16",
+        "width": 1080,
+        "height": 1920,
+        "duration_seconds": 20,
+        "platforms": ["instagram", "tiktok"],
+        "language": "pl",
+        "scenes": scenes,
+        "production_notes": ["Keep product and text in the safe zone."],
+    }
 
 
 @pytest.mark.parametrize(
@@ -94,7 +129,7 @@ def test_campaign_pipeline_supports_all_generator_combinations(
     research_generator: str,
     content_generator: str,
 ) -> None:
-    """All four generator combinations should produce one five-file package."""
+    """All four generator combinations should produce one six-file package."""
     research_path, brief_path = write_inputs(tmp_path, brief_data, research_data)
     research_input = validate_research_input(research_data)
     monkeypatch.setenv("OPENAI_API_KEY", "configured-for-test")
@@ -106,7 +141,7 @@ def test_campaign_pipeline_supports_all_generator_combinations(
     )
     monkeypatch.setattr(
         "instagram_ai_factory.openai_generator.request_openai_content",
-        lambda model_input: content_response(),
+        lambda model_input, **kwargs: content_response(),
     )
 
     package_path = run_campaign_pipeline(
@@ -125,6 +160,7 @@ def test_campaign_pipeline_supports_all_generator_combinations(
         "idea.md",
         "script.md",
         "caption.md",
+        "video_plan.json",
         "metadata.json",
     }
     assert metadata["research_generation_method"] == (
@@ -158,6 +194,9 @@ def test_campaign_package_keeps_research_content_and_metadata_consistent(
     idea_text = (package_path / "idea.md").read_text(encoding="utf-8")
     script_text = (package_path / "script.md").read_text(encoding="utf-8")
     caption = (package_path / "caption.md").read_text(encoding="utf-8")
+    video_plan = json.loads(
+        (package_path / "video_plan.json").read_text(encoding="utf-8")
+    )
 
     assert research["recommended_idea_id"] == metadata["recommended_idea_id"]
     assert recommended["idea_id"] == metadata["recommended_idea_id"]
@@ -173,11 +212,51 @@ def test_campaign_package_keeps_research_content_and_metadata_consistent(
     assert metadata["content_prompt_version"] is None
     assert metadata["selected_content_angle"] == recommended["content_angle"]
     assert metadata["target_platforms"] == research["platforms"]
+    assert video_plan["platforms"] == research["platforms"]
+    assert metadata["video_plan_format"] == video_plan["format"]
+    assert metadata["video_aspect_ratio"] == video_plan["aspect_ratio"]
+    assert metadata["video_duration_seconds"] == video_plan["duration_seconds"]
+    assert metadata["video_scene_count"] == len(video_plan["scenes"])
+    assert metadata["video_language"] == video_plan["language"]
+    assert metadata["video_width"] == video_plan["width"]
+    assert metadata["video_height"] == video_plan["height"]
+    assert "full_voiceover" not in metadata
+    assert "scenes" not in metadata
     assert "rationale" not in metadata
     assert caption.startswith(f"{AFFILIATE_DISCLOSURE}\n\n")
     assert caption.count(AFFILIATE_DISCLOSURE) == 1
     assert caption.count(brief_data["affiliate_url"]) == 1
     assert len(caption) <= CAPTION_MAX_LENGTH
+    serialized_plan = json.dumps(video_plan, ensure_ascii=False)
+    assert brief_data["affiliate_url"] not in serialized_plan
+    assert AFFILIATE_DISCLOSURE.casefold() not in serialized_plan.casefold()
+
+
+def test_template_campaign_creates_deterministic_five_scene_video_plan(
+    tmp_path: Path,
+    brief_data: dict[str, str],
+    research_data: dict[str, object],
+) -> None:
+    """Template output should be a deterministic 5x4-second faceless plan."""
+    research_path, brief_path = write_inputs(tmp_path, brief_data, research_data)
+
+    first_path = run_campaign_pipeline(
+        research_path, brief_path, tmp_path / "first"
+    )
+    second_path = run_campaign_pipeline(
+        research_path, brief_path, tmp_path / "second"
+    )
+    first_raw = (first_path / "video_plan.json").read_text(encoding="utf-8")
+    second_raw = (second_path / "video_plan.json").read_text(encoding="utf-8")
+    plan = json.loads(first_raw)
+
+    assert first_raw == second_raw
+    assert len(plan["scenes"]) == 5
+    assert plan["duration_seconds"] == 20
+    assert [scene["duration_seconds"] for scene in plan["scenes"]] == [4] * 5
+    assert plan["full_voiceover"] == " ".join(
+        scene["voiceover"] for scene in plan["scenes"]
+    )
 
 
 def test_selected_hook_and_angle_reach_openai_without_managed_values(
@@ -189,9 +268,13 @@ def test_selected_hook_and_angle_reach_openai_without_managed_values(
     """OpenAI content input should receive safe selected research context."""
     research_path, brief_path = write_inputs(tmp_path, brief_data, research_data)
     captured_content_input: list[dict[str, str]] = []
+    captured_options: list[dict[str, object]] = []
 
-    def capture_content(model_input: list[dict[str, str]]) -> str:
+    def capture_content(
+        model_input: list[dict[str, str]], **kwargs: object
+    ) -> str:
         captured_content_input.extend(model_input)
+        captured_options.append(kwargs)
         return content_response()
 
     monkeypatch.setenv("OPENAI_API_KEY", "configured-for-test")
@@ -229,6 +312,13 @@ def test_selected_hook_and_angle_reach_openai_without_managed_values(
     assert selected_payload["content_angle"] == recommended["content_angle"]
     assert brief_data["affiliate_url"] not in serialized_input
     assert AFFILIATE_DISCLOSURE not in serialized_input
+    assert len(captured_options) == 1
+    assert captured_options[0]["response_format"] == CAMPAIGN_RESPONSE_FORMAT
+    schema = CAMPAIGN_RESPONSE_FORMAT["schema"]
+    assert "video_plan" in schema["required"]
+    assert "full_voiceover" not in schema["properties"]["video_plan"][
+        "properties"
+    ]
 
 
 def test_managed_values_never_reach_either_openai_call(
@@ -257,7 +347,9 @@ def test_managed_values_never_reach_either_openai_call(
         research_calls.extend(model_input)
         return openai_research_response(research_input.trend_signals[0].signal_id)
 
-    def capture_content(model_input: list[dict[str, str]]) -> str:
+    def capture_content(
+        model_input: list[dict[str, str]], **kwargs: object
+    ) -> str:
         content_calls.extend(model_input)
         return content_response()
 
@@ -340,6 +432,70 @@ def test_content_error_leaves_no_partial_campaign(
     assert not (tmp_path / "output").exists()
 
 
+def test_invalid_openai_video_plan_leaves_no_partial_campaign(
+    tmp_path: Path,
+    brief_data: dict[str, str],
+    research_data: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A locally rejected plan should be discarded before any filesystem write."""
+    research_path, brief_path = write_inputs(tmp_path, brief_data, research_data)
+    response = json.loads(content_response())
+    response["video_plan"]["scenes"][1]["start_seconds"] = 9
+    monkeypatch.setenv("OPENAI_API_KEY", "configured-for-test")
+    monkeypatch.setattr(
+        "instagram_ai_factory.openai_generator.request_openai_content",
+        lambda model_input, **kwargs: json.dumps(response),
+    )
+    output_root = tmp_path / "output"
+
+    with pytest.raises(OpenAIContentGenerationError, match="video production plan"):
+        run_campaign_pipeline(
+            research_path,
+            brief_path,
+            output_root,
+            content_generator_name="openai",
+        )
+
+    assert not output_root.exists()
+
+
+def test_invalid_video_plan_does_not_replace_existing_campaign(
+    tmp_path: Path,
+    brief_data: dict[str, str],
+    research_data: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An invalid overwrite attempt should preserve the complete prior package."""
+    research_path, brief_path = write_inputs(tmp_path, brief_data, research_data)
+    output_root = tmp_path / "output"
+    package_path = run_campaign_pipeline(research_path, brief_path, output_root)
+    original_files = {
+        path.name: path.read_text(encoding="utf-8") for path in package_path.iterdir()
+    }
+    response = json.loads(content_response())
+    response["video_plan"]["duration_seconds"] = 21
+    monkeypatch.setenv("OPENAI_API_KEY", "configured-for-test")
+    monkeypatch.setattr(
+        "instagram_ai_factory.openai_generator.request_openai_content",
+        lambda model_input, **kwargs: json.dumps(response),
+    )
+
+    with pytest.raises(OpenAIContentGenerationError, match="video production plan"):
+        run_campaign_pipeline(
+            research_path,
+            brief_path,
+            output_root,
+            content_generator_name="openai",
+            overwrite=True,
+        )
+
+    assert {
+        path.name: path.read_text(encoding="utf-8") for path in package_path.iterdir()
+    } == original_files
+    assert not any(path.name.startswith(".") for path in output_root.iterdir())
+
+
 def test_campaign_overwrite_is_explicit_and_replaces_all_files(
     tmp_path: Path,
     brief_data: dict[str, str],
@@ -366,6 +522,7 @@ def test_campaign_overwrite_is_explicit_and_replaces_all_files(
         "idea.md",
         "script.md",
         "caption.md",
+        "video_plan.json",
         "metadata.json",
     }
 
@@ -401,6 +558,7 @@ def test_create_content_cli_runs_template_pipeline(
     assert result.err == ""
     assert package_path.parent == Path("data/output")
     assert (tmp_path / package_path / "research.json").is_file()
+    assert (tmp_path / package_path / "video_plan.json").is_file()
 
 
 def test_create_content_cli_reports_input_mismatch_without_traceback(
@@ -455,7 +613,7 @@ def test_openai_campaign_metadata_contains_both_prompt_versions(
     )
     monkeypatch.setattr(
         "instagram_ai_factory.openai_generator.request_openai_content",
-        lambda model_input: content_response(),
+        lambda model_input, **kwargs: content_response(),
     )
 
     package_path = run_campaign_pipeline(
@@ -469,7 +627,7 @@ def test_openai_campaign_metadata_contains_both_prompt_versions(
         (package_path / "metadata.json").read_text(encoding="utf-8")
     )
 
-    assert PROMPT_VERSION == "3.0"
+    assert PROMPT_VERSION == "4.0"
     assert RESEARCH_PROMPT_VERSION == "1.0"
-    assert metadata["content_prompt_version"] == "3.0"
+    assert metadata["content_prompt_version"] == "4.0"
     assert metadata["research_prompt_version"] == "1.0"

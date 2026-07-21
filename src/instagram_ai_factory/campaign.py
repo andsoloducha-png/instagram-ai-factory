@@ -106,6 +106,11 @@ def build_campaign_package(
     content: ContentPackage,
 ) -> CampaignPackage:
     """Add auditable campaign metadata without copying the full rationale."""
+    if content.video_plan is None:
+        raise CampaignValidationError(
+            "The create-content pipeline requires a validated video plan."
+        )
+    video_plan = content.video_plan
     metadata = {
         **content.metadata,
         "campaign_id": campaign_id,
@@ -118,6 +123,13 @@ def build_campaign_package(
         "selected_content_angle": selected_idea.content_angle,
         "selected_idea_score": selected_idea.total_score,
         "target_platforms": list(research.platforms),
+        "video_plan_format": video_plan.format,
+        "video_aspect_ratio": video_plan.aspect_ratio,
+        "video_duration_seconds": video_plan.duration_seconds,
+        "video_scene_count": len(video_plan.scenes),
+        "video_language": video_plan.language,
+        "video_width": video_plan.width,
+        "video_height": video_plan.height,
     }
     return CampaignPackage(
         campaign_id=campaign_id,
