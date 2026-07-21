@@ -21,6 +21,10 @@ AssetStrategy = Literal[
 ]
 Transition = Literal["cut", "fade", "zoom", "slide"]
 TextPosition = Literal["top", "center", "bottom"]
+AssetProviderName = Literal["fixture", "pexels"]
+AssetCandidateProvider = Literal["fixture", "pexels", "local"]
+AssetStatus = Literal["ready", "deferred", "missing", "failed"]
+AssetMediaType = Literal["video", "image", "generated_descriptor"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +73,84 @@ class VideoPlan:
     scenes: tuple[VideoScene, ...]
     full_voiceover: str
     production_notes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AssetCandidate:
+    """One locally scored provider candidate before materialization."""
+
+    provider: AssetCandidateProvider
+    provider_asset_id: str
+    media_type: AssetMediaType
+    width: int | None
+    height: int | None
+    duration_seconds: float | None
+    source_page_url: str | None
+    download_url: str | None
+    author_name: str | None
+    author_url: str | None
+    license_name: str
+    license_url: str | None
+    suitability_score: int
+    suitability_reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AssetSelection:
+    """Downloaded, copied or generated asset selected for one scene."""
+
+    provider: AssetCandidateProvider
+    provider_asset_id: str
+    media_type: AssetMediaType
+    source_page_url: str | None
+    author_name: str | None
+    license_name: str
+    original_width: int | None
+    original_height: int | None
+    original_duration_seconds: float | None
+    local_filename: str
+    sha256: str
+    file_size_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class AssetSceneResult:
+    """Materialization result for one VideoScene."""
+
+    scene_number: int
+    requested_strategy: AssetStrategy
+    search_query: str
+    status: AssetStatus
+    selected_asset: AssetSelection | None
+    candidates: tuple[AssetCandidate, ...]
+    local_path: str | None
+    deferred_reason: str | None
+    error_code: str | None
+    error_message: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AssetManifestSummary:
+    """Deterministic counts for the complete asset manifest."""
+
+    total_scenes: int
+    ready_scenes: int
+    deferred_scenes: int
+    missing_scenes: int
+    failed_scenes: int
+    all_required_ready: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AssetManifest:
+    """Validated asset package contract for a future renderer."""
+
+    manifest_version: str
+    campaign_id: str
+    provider: AssetProviderName
+    created_for_video_plan_format: Literal["short_form_vertical"]
+    scenes: tuple[AssetSceneResult, ...]
+    summary: AssetManifestSummary
 
 
 @dataclass(frozen=True, slots=True)

@@ -16,6 +16,7 @@ Na tym etapie projekt zapewnia pierwszy działający przepływ produktu:
 - pięć pomysłów ocenianych i porządkowanych deterministycznie,
 - połączony pipeline przekazujący rekomendację researchu do generatora treści,
 - walidowany plan produkcji pionowego filmu dla połączonego pipeline'u,
+- materializację assetów scen z fixture, Pexels lub lokalnych zdjęć produktu,
 - deterministyczne oznaczenie polskiej treści afiliacyjnej w każdym captionie,
 - zapis `idea.md`, `script.md`, `caption.md` i `metadata.json`,
 - ochronę istniejących pakietów przed niejawnym nadpisaniem,
@@ -44,6 +45,10 @@ instagram-ai-factory/
 ├── src/
 │   └── instagram_ai_factory/
 │       ├── campaign.py
+│       ├── asset_errors.py
+│       ├── asset_pipeline.py
+│       ├── asset_provider.py
+│       ├── asset_validation.py
 │       ├── generator.py
 │       ├── __init__.py
 │       ├── main.py
@@ -85,6 +90,13 @@ PowerShell:
 
 ```powershell
 $env:OPENAI_API_KEY="..."
+```
+
+Pexels jest używany wyłącznie przez opcjonalną komendę `prepare-assets`. Klucz
+również pozostaje tylko w środowisku procesu:
+
+```powershell
+$env:PEXELS_API_KEY="..."
 ```
 
 ## Uruchomienie CLI
@@ -276,6 +288,118 @@ Skrócony przykład:
 W pełnym pliku każda scena ma także `visual_description` i `visual_action`, a
 oś czasu obejmuje komplet 4–7 scen. Wynik wymaga kontroli człowieka przed
 produkcją i publikacją.
+
+### Asset Pipeline MVP
+
+`video_plan.json` opisuje zamiar produkcyjny sceny, natomiast
+`asset_manifest.json` zapisuje konkretne materiały wybrane lub przygotowane dla
+tej sceny. Pipeline nie renderuje filmu i nie zmienia kontraktu wcześniejszych
+komend.
+
+Pełny test offline:
+
+```powershell
+instagram-ai-factory prepare-assets `
+  --campaign-dir data/output/planer-skupienia-campaign-1b72edc9f195 `
+  --provider fixture `
+  --product-assets tests/fixtures/product-assets/planer-skupienia `
+  --overwrite
+```
+
+Pexels dla stock video:
+
+```powershell
+instagram-ai-factory prepare-assets `
+  --campaign-dir data/output/planer-skupienia-campaign-1b72edc9f195 `
+  --provider pexels `
+  --product-assets data/product-assets/planer-skupienia `
+  --max-candidates 5 `
+  --overwrite
+```
+
+Opcja `--require-all-assets` zatrzymuje operację, jeżeli którakolwiek scena ma
+status `deferred`, `missing` albo `failed`. Bez niej manifest może jawnie opisać
+braki, pozostając użyteczny do ręcznego uzupełnienia.
+
+Obsługiwane strategie:
+
+- `stock_video` — stabilny fixture offline albo wyszukiwanie i bezpieczne
+  pobranie pionowego MP4 z Pexels,
+- `product_image` — wyłącznie lokalny plik `.jpg`, `.jpeg`, `.png` lub `.webp`
+  z katalogu przekazanego przez użytkownika,
+- `text_animation` — lokalny descriptor JSON dla przyszłego renderera,
+- `generated_image` — `deferred`; brak generowania obrazów w MVP,
+- `screen_recording` — `deferred`; brak automatycznego nagrywania ekranu.
+
+Wynik rozszerza katalog kampanii:
+
+```text
+asset_manifest.json
+assets/
+├── ATTRIBUTION.md
+├── scene-01/selected.mp4
+├── scene-02/selected.mp4
+├── scene-03/text_animation.json
+├── scene-04/selected.png
+└── scene-05/selected.png
+```
+
+Skrócony manifest:
+
+```json
+{
+  "manifest_version": "1.0",
+  "campaign_id": "planer-skupienia-campaign-1b72edc9f195",
+  "provider": "fixture",
+  "created_for_video_plan_format": "short_form_vertical",
+  "scenes": [
+    {
+      "scene_number": 1,
+      "requested_strategy": "stock_video",
+      "search_query": "hands organize priorities on desk",
+      "status": "ready",
+      "selected_asset": {
+        "provider": "fixture",
+        "provider_asset_id": "fixture-stock-portrait",
+        "media_type": "video",
+        "local_filename": "selected.mp4",
+        "sha256": "...",
+        "file_size_bytes": 58
+      },
+      "candidates": [],
+      "local_path": "assets/scene-01/selected.mp4",
+      "deferred_reason": null,
+      "error_code": null,
+      "error_message": null
+    }
+  ],
+  "summary": {
+    "total_scenes": 5,
+    "ready_scenes": 5,
+    "deferred_scenes": 0,
+    "missing_scenes": 0,
+    "failed_scenes": 0,
+    "all_required_ready": true
+  }
+}
+```
+
+Pełny `selected_asset` i każdy kandydat zawierają także wymagane metadane źródła,
+licencji, wymiarów i deterministycznego scoringu. Ścieżki lokalne są relatywne
+względem kampanii i używają `/`.
+
+Klient Pexels korzysta z endpointu `/v1/videos/search`, jawnego timeoutu i dwóch
+ograniczonych ponowień dla timeoutu, HTTP 429 oraz wybranych 5xx. Pobieranie jest
+strumieniowe, ma limit 25 MB, wymaga HTTPS, hosta z allowlisty i `video/mp4`, nie
+podąża za przekierowaniami i zapisuje plik tymczasowy przed atomową podmianą.
+Klucz API występuje tylko w nagłówku zapytania wyszukiwania i nie trafia do URL,
+manifestu, metadata ani komunikatów błędu.
+
+`assets/ATTRIBUTION.md` powstaje zawsze. Dla Pexels zawiera autora, stronę źródła
+i informację o Pexels License, ale nigdy techniczny download URL. Osoba widoczna
+w stocku nie może być przedstawiana jako użytkownik produktu, osoba polecająca
+go lub dowód osiągnięcia reklamowanego rezultatu. Materiały i licencję należy
+zweryfikować ręcznie przed publikacją.
 
 ## Kontrakt briefu
 

@@ -14,6 +14,10 @@ dostarczone obserwacje i nie łączy się automatycznie z platformami.
 plików pośrednich. Obiekty researchu i rekomendacji pozostają w pamięci do chwili
 zapisania kompletnego pakietu kampanii.
 
+`prepare-assets` jest kolejnym, niezależnym krokiem. Czyta zapisany i ponownie
+zwalidowany `video_plan.json`, ale nie uruchamia researchu, generatora treści ani
+LLM.
+
 ## Przepływ danych
 
 ```text
@@ -66,10 +70,32 @@ CampaignPackage
 atomowy zapis 6 plików do data/output/<campaign_id>/
 ```
 
+```text
+video_plan.json + metadata.json
+    ↓
+ponowna walidacja kontraktu kampanii
+    ↓
+fixture | Pexels stock | lokalne zdjęcia produktu | descriptor tekstu
+    ↓
+lokalny scoring i deterministyczny wybór
+    ↓
+walidacja pliku, SHA-256 i relatywne ścieżki
+    ↓
+AssetManifest + ATTRIBUTION + podsumowanie metadata
+    ↓
+atomowa podmiana całego katalogu kampanii
+```
+
 ## Komponenty
 
 - `models.py` definiuje jawne dataclasses briefu, treści, researchu oraz
-  `VideoPlan` i `VideoScene`.
+  `VideoPlan`, `VideoScene` i manifestu assetów.
+- `asset_provider.py` realizuje jawny scoring, lokalne obrazy, fixture oraz
+  ograniczony klient HTTP Pexels bez ogólnego downloadera URL.
+- `asset_validation.py` niezależnie egzekwuje ścisły kontrakt manifestu, enumy,
+  podsumowanie i bezpieczeństwo ścieżek.
+- `asset_pipeline.py` materializuje sceny i atomowo rozszerza kampanię.
+- `asset_errors.py` definiuje bezpieczne błędy domenowe granicy CLI.
 - `campaign.py` sprawdza zgodność wejść, tworzy stabilny `campaign_id`, wybiera
   `SelectedResearchIdea` i składa audytowalne metadane kampanii.
 - `validation.py` wczytuje JSON i egzekwuje kontrakt briefu.
@@ -186,6 +212,45 @@ ma `content_prompt_version`, bo nadal nie używa promptu; zachowuje istniejące
 atomowego zapisu, więc błędny plan nie tworzy częściowego pakietu i nie zastępuje
 poprzedniego wyniku.
 
+## Asset pipeline
+
+Manifest w wersji `1.0` rozdziela plan produkcyjny od konkretnych plików.
+`stock_video` może użyć fixture albo Pexels, `product_image` nigdy nie jest
+wyszukiwany w stockach i pochodzi wyłącznie z jawnego lokalnego katalogu, a
+`text_animation` tworzy tylko descriptor dla renderera. `generated_image` oraz
+`screen_recording` pozostają `deferred`. Tryb `--require-all-assets` zamienia
+każdy `deferred`, `missing` lub `failed` w błąd przed zapisem.
+
+Scoring stocku ma sześć jawnych składowych: orientacja 30, rozdzielczość 25,
+czas 20, kolejność wyniku API jako ograniczony sygnał 10, rozsądny wariant pliku
+10 i kompletność metadanych 5. Kolejność API nie jest przedstawiana jako
+semantyczna wiedza. Remisy rozstrzygają kolejno wynik, orientacja pionowa,
+odległość od 1080 × 1920, mniejsza rozdzielczość i `provider_asset_id`.
+
+Klient Pexels wysyła klucz tylko w nagłówku `Authorization` do stałego endpointu
+`https://api.pexels.com/v1/videos/search`. Parametry są ograniczone do pionowego
+Full HD, polskiego locale, strony 1 i 1–20 wyników. Download URL musi mieć HTTPS,
+rozszerzenie `.mp4` oraz host z zamkniętej allowlisty Pexels/Vimeo. Redirecty są
+wyłączone, TLS pozostaje włączony, a localhost, prywatne IP, `file://`, `data://`
+i dowolne hosty użytkownika są odrzucane. Pobieranie strumieniowe ma timeout,
+limit dwóch retry, maksymalny rozmiar 25 MB, wymagany `video/mp4`, plik tymczasowy
+i hash SHA-256.
+
+Lokalne zdjęcia produktu są enumerowane tylko bezpośrednio we wskazanym katalogu.
+Symlinki wychodzące poza katalog, nieznane rozszerzenia, puste pliki i pliki ponad
+25 MB są pomijane. Bez Pillow wymiary pozostają `null`; wybór preferuje zgodność
+nazwy z produktem, a potem stabilną nazwę pliku.
+
+Writer kopiuje dotychczasową kampanię do katalogu tymczasowego, przygotowuje tam
+wszystkie pliki, manifest, attribution i metadata, a następnie podmienia cały
+katalog kampanii. Dzięki temu pozostałe artefakty zachowują dokładną zawartość,
+a błąd lub nieudany overwrite nie usuwa poprzedniego pakietu.
+
+`ATTRIBUTION.md` zapisuje autora i źródło Pexels także wtedy, gdy uznanie nie jest
+wymagane przez licencję. Nie zawiera download URL ani nagłówków. Stock nie może
+sugerować, że przedstawiona osoba używa lub poleca produkt albo osiągnęła
+reklamowany wynik; ta zasada wymaga również kontroli człowieka.
+
 ## Research i ranking
 
 Wejście researchu wymaga co najmniej jednej platformy i jednego sygnału. Dozwolone
@@ -226,3 +291,5 @@ analityki kampanii.
 `asset_search_query` jest wyłącznie opisem przyszłego materiału. Brak pobierania
 stocków, generowania obrazów i klipów, screen recordingu, TTS oraz plików audio.
 Plan i treści wymagają ręcznej kontroli przed produkcją i publikacją.
+Asset pipeline nadal nie renderuje `reel.mp4`, nie transkoduje, nie wykonuje TTS,
+nie generuje obrazów i nie nagrywa ekranu.
