@@ -395,6 +395,11 @@ podąża za przekierowaniami i zapisuje plik tymczasowy przed atomową podmianą
 Klucz API występuje tylko w nagłówku zapytania wyszukiwania i nie trafia do URL,
 manifestu, metadata ani komunikatów błędu.
 
+Dla kolejnych scen `stock_video` pipeline preferuje jeszcze nieużywany materiał
+Pexels, o ile jego wynik jest najwyżej 10 punktów niższy od najlepszego kandydata.
+Wyraźnie lepsze dopasowanie ma pierwszeństwo przed różnorodnością, więc duplikat
+pozostaje dozwolony, gdy nie ma nieużytej alternatywy w tym progu.
+
 `assets/ATTRIBUTION.md` powstaje zawsze. Dla Pexels zawiera autora, stronę źródła
 i informację o Pexels License, ale nigdy techniczny download URL. Osoba widoczna
 w stocku nie może być przedstawiana jako użytkownik produktu, osoba polecająca

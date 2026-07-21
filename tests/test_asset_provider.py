@@ -14,6 +14,7 @@ from instagram_ai_factory.asset_errors import (
 )
 from instagram_ai_factory.asset_provider import (
     MAX_ASSET_FILE_BYTES,
+    MAX_DIVERSITY_SCORE_DROP,
     candidate_sort_key,
     download_pexels_video,
     local_product_candidates,
@@ -137,6 +138,75 @@ def test_selection_prefers_score_then_portrait_and_stable_id() -> None:
 
     assert selected == portrait_a
     assert candidate_sort_key(portrait_a) < candidate_sort_key(landscape)
+
+
+def test_selection_reuses_best_when_unused_alternative_exceeds_score_drop() -> None:
+    """Diversity must not replace a clearly better repeated stock asset."""
+    best = make_candidate("best", score=100, width=1080, height=1920)
+    weak = make_candidate(
+        "weak",
+        score=100 - MAX_DIVERSITY_SCORE_DROP - 1,
+        width=1080,
+        height=1920,
+    )
+
+    selected = select_candidate(
+        (weak, best),
+        used_provider_asset_ids=frozenset({"best"}),
+    )
+
+    assert selected == best
+
+
+def test_selection_reuses_best_when_no_unused_alternative_exists() -> None:
+    """A repeated stock remains valid when the provider returned no alternative."""
+    best = make_candidate("best", score=100, width=1080, height=1920)
+
+    selected = select_candidate(
+        (best,),
+        used_provider_asset_ids=frozenset({"best"}),
+    )
+
+    assert selected == best
+
+
+def test_selection_uses_three_unique_candidates_when_scores_allow_it() -> None:
+    """Sequential scene choices should be as unique as the score threshold allows."""
+    candidates = (
+        make_candidate("first", score=100, width=1080, height=1920),
+        make_candidate("second", score=95, width=1080, height=1920),
+        make_candidate("third", score=90, width=1080, height=1920),
+    )
+    used: set[str] = set()
+    selected_ids: list[str] = []
+
+    for _ in range(3):
+        selected = select_candidate(
+            candidates,
+            used_provider_asset_ids=frozenset(used),
+        )
+        assert selected is not None
+        selected_ids.append(selected.provider_asset_id)
+        used.add(selected.provider_asset_id)
+
+    assert selected_ids == ["first", "second", "third"]
+
+
+def test_diverse_selection_is_deterministic() -> None:
+    """Identical candidates and prior choices must produce an identical result."""
+    candidates = (
+        make_candidate("best", score=100, width=1080, height=1920),
+        make_candidate("alternative-b", score=95, width=1080, height=1920),
+        make_candidate("alternative-a", score=95, width=1080, height=1920),
+    )
+    used = frozenset({"best"})
+
+    first = select_candidate(candidates, used_provider_asset_ids=used)
+    second = select_candidate(reversed(candidates), used_provider_asset_ids=used)
+
+    assert first == second
+    assert first is not None
+    assert first.provider_asset_id == "alternative-a"
 
 
 def test_pexels_parser_prefers_manageable_portrait_variant() -> None:
@@ -411,3 +481,29 @@ def test_local_product_search_does_not_follow_files_outside_root(
     assert selected is not None
     assert selected[1] == matching.resolve()
     assert selected[0].provider == "local"
+
+
+def test_stock_diversity_state_does_not_affect_product_image_selection(
+    tmp_path: Path,
+) -> None:
+    """Product-image ranking remains independent from stock reuse decisions."""
+    product_root = tmp_path / "products"
+    product_root.mkdir()
+    preferred = product_root / "focus-planner.png"
+    preferred.write_bytes(b"preferred")
+    (product_root / "generic.png").write_bytes(b"generic")
+    candidates = local_product_candidates(
+        product_root,
+        product_name="Focus Planner",
+    )
+
+    before_stock_selection = select_local_product_candidate(candidates)
+    select_candidate(
+        (make_candidate("stock", score=100, width=1080, height=1920),),
+        used_provider_asset_ids=frozenset({"stock"}),
+    )
+    after_stock_selection = select_local_product_candidate(candidates)
+
+    assert before_stock_selection == after_stock_selection
+    assert after_stock_selection is not None
+    assert after_stock_selection[1] == preferred.resolve()

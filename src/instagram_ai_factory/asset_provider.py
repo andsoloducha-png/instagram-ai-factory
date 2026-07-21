@@ -34,6 +34,7 @@ MAX_ASSET_FILE_BYTES = 25 * 1024 * 1024
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 PRODUCT_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 SAFE_SLUG_PATTERN = re.compile(r"[^a-z0-9]+")
+MAX_DIVERSITY_SCORE_DROP = 10
 
 
 def create_http_client() -> httpx.Client:
@@ -349,10 +350,28 @@ def candidate_sort_key(candidate: AssetCandidate) -> tuple[object, ...]:
     )
 
 
-def select_candidate(candidates: Iterable[AssetCandidate]) -> AssetCandidate | None:
-    """Choose one candidate deterministically without an LLM."""
+def select_candidate(
+    candidates: Iterable[AssetCandidate],
+    *,
+    used_provider_asset_ids: frozenset[str] = frozenset(),
+) -> AssetCandidate | None:
+    """Choose deterministically, preferring an acceptably scored unused asset."""
     ordered = sorted(candidates, key=candidate_sort_key)
-    return ordered[0] if ordered else None
+    if not ordered:
+        return None
+    best = ordered[0]
+    if best.provider_asset_id not in used_provider_asset_ids:
+        return best
+    minimum_alternative_score = best.suitability_score - MAX_DIVERSITY_SCORE_DROP
+    return next(
+        (
+            candidate
+            for candidate in ordered
+            if candidate.provider_asset_id not in used_provider_asset_ids
+            and candidate.suitability_score >= minimum_alternative_score
+        ),
+        best,
+    )
 
 
 def _digest_file(path: Path) -> tuple[str, int]:

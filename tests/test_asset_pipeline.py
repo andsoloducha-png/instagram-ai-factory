@@ -198,6 +198,54 @@ def test_pexels_provider_is_fully_mocked_and_attributed(
     assert "download_url" not in metadata_text
 
 
+def test_pexels_provider_diversifies_stock_scenes_with_close_alternative(
+    tmp_path: Path,
+    brief_data: dict[str, str],
+    research_data: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later stock scene should use a close-scoring unused Pexels asset."""
+    campaign_path = create_campaign(tmp_path, brief_data, research_data)
+    payload = mocked_pexels_payload()
+    alternative = deepcopy(payload["videos"][0])
+    alternative["id"] = 124
+    alternative["url"] = "https://www.pexels.com/video/124/"
+    alternative["video_files"][0]["id"] = 21
+    alternative["video_files"][0]["link"] = (
+        "https://videos.pexels.com/video-files/124/selected.mp4"
+    )
+    payload["videos"].append(alternative)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.pexels.com":
+            return httpx.Response(200, json=payload, request=request)
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "video/mp4"},
+            content=str(request.url).encode(),
+            request=request,
+        )
+
+    monkeypatch.setenv("PEXELS_API_KEY", "mock-key")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        prepare_assets(
+            campaign_path,
+            provider="pexels",
+            product_assets=PRODUCT_ASSETS,
+            http_client=client,
+        )
+
+    manifest = validate_asset_manifest(load_manifest(campaign_path))
+    stock_ids = [
+        scene.selected_asset.provider_asset_id
+        for scene in manifest.scenes
+        if scene.requested_strategy == "stock_video"
+        and scene.selected_asset is not None
+    ]
+
+    assert stock_ids == ["123:11", "124:21"]
+
+
 def test_pexels_provider_requires_environment_key_before_writing(
     tmp_path: Path,
     brief_data: dict[str, str],

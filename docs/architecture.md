@@ -227,6 +227,13 @@ czas 20, kolejność wyniku API jako ograniczony sygnał 10, rozsądny wariant p
 semantyczna wiedza. Remisy rozstrzygają kolejno wynik, orientacja pionowa,
 odległość od 1080 × 1920, mniejsza rozdzielczość i `provider_asset_id`.
 
+W obrębie jednego uruchomienia pipeline przechowuje lokalny zbiór identyfikatorów
+stocków Pexels wybranych dla wcześniejszych scen. Gdy najlepszy kandydat był już
+użyty, wybierany jest najwyżej oceniony nieużyty kandydat tylko wtedy, gdy traci
+maksymalnie 10 punktów (`MAX_DIVERSITY_SCORE_DROP`). W przeciwnym razie najlepszy
+asset może zostać użyty ponownie. Reguła jest deterministyczna i nie dotyczy
+zdjęć produktu, descriptorów tekstowych ani strategii odroczonych.
+
 Klient Pexels wysyła klucz tylko w nagłówku `Authorization` do stałego endpointu
 `https://api.pexels.com/v1/videos/search`. Parametry są ograniczone do pionowego
 Full HD, polskiego locale, strony 1 i 1–20 wyników. Download URL musi mieć HTTPS,

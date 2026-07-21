@@ -224,6 +224,7 @@ def _materialize_pexels_stock(
     client: httpx.Client,
     api_key: str,
     max_candidates: int,
+    used_provider_asset_ids: frozenset[str],
 ) -> AssetSceneResult:
     try:
         candidates = search_pexels_videos(
@@ -240,7 +241,10 @@ def _materialize_pexels_stock(
             error_code="stock_search_failed",
             error_message="Pexels stock search failed.",
         )
-    candidate = select_candidate(candidates)
+    candidate = select_candidate(
+        candidates,
+        used_provider_asset_ids=used_provider_asset_ids,
+    )
     if candidate is None:
         return _not_ready_result(
             scene,
@@ -395,6 +399,7 @@ def _materialize_scene(
     client: httpx.Client | None,
     api_key: str | None,
     max_candidates: int,
+    used_stock_asset_ids: frozenset[str],
 ) -> AssetSceneResult:
     scene_dir = assets_root / f"scene-{scene.scene_number:02d}"
     scene_dir.mkdir(parents=True)
@@ -413,6 +418,7 @@ def _materialize_scene(
             client=client,
             api_key=api_key,
             max_candidates=max_candidates,
+            used_provider_asset_ids=used_stock_asset_ids,
         )
     if scene.asset_strategy == "product_image":
         return _materialize_product_image(
@@ -569,8 +575,10 @@ def prepare_assets(
         staged_manifest = staged / "asset_manifest.json"
         staged_manifest.unlink(missing_ok=True)
 
-        scene_results = tuple(
-            _materialize_scene(
+        scene_results_list: list[AssetSceneResult] = []
+        used_stock_asset_ids: set[str] = set()
+        for scene in plan.scenes:
+            scene_result = _materialize_scene(
                 scene,
                 assets_root=staged_assets,
                 plan=plan,
@@ -581,9 +589,17 @@ def prepare_assets(
                 client=client,
                 api_key=api_key,
                 max_candidates=max_candidates,
+                used_stock_asset_ids=frozenset(used_stock_asset_ids),
             )
-            for scene in plan.scenes
-        )
+            scene_results_list.append(scene_result)
+            selection = scene_result.selected_asset
+            if (
+                scene.asset_strategy == "stock_video"
+                and selection is not None
+                and selection.provider == "pexels"
+            ):
+                used_stock_asset_ids.add(selection.provider_asset_id)
+        scene_results = tuple(scene_results_list)
         summary = _summary(scene_results)
         if require_all_assets and not summary.all_required_ready:
             if any(scene.status == "missing" for scene in scene_results):
