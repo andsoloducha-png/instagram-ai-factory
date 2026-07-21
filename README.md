@@ -15,6 +15,7 @@ Na tym etapie projekt zapewnia pierwszy działający przepływ produktu:
 - osobny etap researchu z ręcznie dostarczonych sygnałów trendów,
 - pięć pomysłów ocenianych i porządkowanych deterministycznie,
 - połączony pipeline przekazujący rekomendację researchu do generatora treści,
+- walidowany plan produkcji pionowego filmu dla połączonego pipeline'u,
 - deterministyczne oznaczenie polskiej treści afiliacyjnej w każdym captionie,
 - zapis `idea.md`, `script.md`, `caption.md` i `metadata.json`,
 - ochronę istniejących pakietów przed niejawnym nadpisaniem,
@@ -54,7 +55,8 @@ instagram-ai-factory/
 │       ├── research_scoring.py
 │       ├── research_validation.py
 │       ├── storage.py
-│       └── validation.py
+│       ├── validation.py
+│       └── video_plan.py
 ├── tests/                # testy automatyczne
 └── pyproject.toml        # konfiguracja projektu i narzędzi
 ```
@@ -218,12 +220,62 @@ Pakiet `data/output/<campaign_id>/` zawiera:
 - `idea.md`,
 - `script.md`,
 - `caption.md`,
+- `video_plan.json`,
 - `metadata.json`.
 
 `campaign_id` zależy deterministycznie od obu wejść, ale nie od wybranych
 generatorów. Metadane łączą identyfikatory, metody i wersje promptów obu etapów,
 wybrany kąt, wynik rekomendowanego pomysłu i platformy docelowe. Pełny rationale
 pozostaje wyłącznie w `research.json`.
+
+`video_plan.json` jest kontraktem między generatorem treści a przyszłym
+rendererem Reels/TikTok. Opisuje pionowy materiał `9:16` o długości 15–30 sekund,
+4–7 ciągłych scen, polski voiceover, tekst ekranowy, przejścia oraz sposób
+pozyskania assetu. Plan OpenAI powstaje w tym samym wywołaniu Structured Outputs
+co `idea`, `script` i `caption`; generator template tworzy deterministycznie pięć
+scen po 4 sekundy. `full_voiceover` zawsze składa aplikacja z voiceoverów scen.
+
+Obsługiwane `asset_strategy` to `stock_video`, `product_image`,
+`screen_recording`, `generated_image` i `text_animation`. Samo
+`asset_search_query` nie uruchamia wyszukiwania. Stocki, obrazy AI i screen
+recording zostaną podłączone później. Wszystkie sceny są projektowane jako
+faceless content i mają `safe_zone=true`; przyszły renderer użyje tej flagi do
+zachowania marginesów pod interfejs platformy. Voiceover jest obecnie tekstem,
+nie plikiem audio, a system nadal nie generuje MP4.
+
+Skrócony przykład:
+
+```json
+{
+  "format": "short_form_vertical",
+  "aspect_ratio": "9:16",
+  "width": 1080,
+  "height": 1920,
+  "duration_seconds": 20,
+  "platforms": ["instagram", "tiktok"],
+  "language": "pl",
+  "scenes": [
+    {
+      "scene_number": 1,
+      "start_seconds": 0,
+      "duration_seconds": 4,
+      "asset_strategy": "stock_video",
+      "asset_search_query": "hands organize priorities on desk",
+      "voiceover": "Zacznij od trzech najważniejszych zadań.",
+      "on_screen_text": "Tylko 3 priorytety",
+      "transition": "cut",
+      "text_position": "center",
+      "safe_zone": true
+    }
+  ],
+  "full_voiceover": "Zacznij od trzech najważniejszych zadań.",
+  "production_notes": ["Zachowaj bezpieczne marginesy interfejsu."]
+}
+```
+
+W pełnym pliku każda scena ma także `visual_description` i `visual_action`, a
+oś czasu obejmuje komplet 4–7 scen. Wynik wymaga kontroli człowieka przed
+produkcją i publikacją.
 
 ## Kontrakt briefu
 
@@ -276,9 +328,13 @@ REKLAMA | Link afiliacyjny
 
 Oznaczenie i link są dodawane przez aplikację dokładnie raz. Model nie odpowiada
 za ich obecność i nie otrzymuje ani adresu afiliacyjnego, ani tekstu oznaczenia.
-Prompt 3.0 generuje po polsku, zachowuje zasady jakości i compliance dla rynku
+Prompt 4.0 generuje po polsku, zachowuje zasady jakości i compliance dla rynku
 polskiego oraz wiąże treść z opcjonalną rekomendacją researchu. Wynik nadal
 wymaga ręcznej weryfikacji przed publikacją.
+
+Stara komenda `generate` celowo zachowuje czteroplikowy kontrakt i nie tworzy
+`video_plan.json`, ponieważ nie posiada rekomendowanego pomysłu ani platform z
+researchu. Podstawowym miejscem planu produkcyjnego jest `create-content`.
 
 Research OpenAI ma osobny prompt w wersji `1.0`, używa Structured Outputs i
 zwraca wyłącznie pięć kandydatów z surowymi ocenami. Stabilne `idea_id`, końcowe

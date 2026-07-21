@@ -59,14 +59,17 @@ ResearchResult → SelectedResearchIdea
     ↓                    (bez zapisu pośredniego)
 generator treści template | openai
     ↓
+lokalna walidacja VideoPlan i budowa full_voiceover
+    ↓
 CampaignPackage
     ↓
-atomowy zapis 5 plików do data/output/<campaign_id>/
+atomowy zapis 6 plików do data/output/<campaign_id>/
 ```
 
 ## Komponenty
 
-- `models.py` definiuje dataclasses `ContentBrief` i `ContentPackage`.
+- `models.py` definiuje jawne dataclasses briefu, treści, researchu oraz
+  `VideoPlan` i `VideoScene`.
 - `campaign.py` sprawdza zgodność wejść, tworzy stabilny `campaign_id`, wybiera
   `SelectedResearchIdea` i składa audytowalne metadane kampanii.
 - `validation.py` wczytuje JSON i egzekwuje kontrakt briefu.
@@ -82,8 +85,11 @@ atomowy zapis 5 plików do data/output/<campaign_id>/
   współdzieloną sanitizację i finalizację captionu oraz prosty wybór `template`
   albo `openai`.
 - `openai_generator.py` buduje dane bez URL afiliacyjnego, wywołuje jeden model,
-  waliduje odpowiedź JSON i mapuje ją do `ContentPackage`.
-- `storage.py` zapisuje cztery pliki treści, pojedynczy `research.json` albo pięć
+  waliduje odpowiedź JSON i mapuje ją do `ContentPackage`; dla `create-content`
+  to samo wywołanie Structured Outputs zwraca także surowy plan scen.
+- `video_plan.py` zawiera wspólną lokalną walidację planu oraz deterministyczny
+  plan template 5 × 4 sekundy.
+- `storage.py` zapisuje cztery pliki treści, pojedynczy `research.json` albo sześć
   plików kampanii oraz chroni istniejący katalog przed nadpisaniem.
 - `pipeline.py` obsługuje samodzielne przepływy i połączony pipeline w pamięci.
 - `main.py` udostępnia komendy `generate`, `research` i `create-content` oraz
@@ -113,10 +119,11 @@ OpenAI nie odpowiada za oznaczenie i nie otrzymuje ani jego tekstu, ani URL.
 Generator OpenAI nie otrzymuje `affiliate_url`. SDK odczytuje
 `OPENAI_API_KEY` ze środowiska, a aplikacja nie zapisuje ani nie loguje klucza.
 Odpowiedź jest wymuszana schematem JSON z polami `idea`, `script` i `caption`,
-a następnie ponownie walidowana lokalnie. Surowa odpowiedź API nie jest
-zapisywana. Prompt 2.0 wymaga polskiej treści, określonej struktury krótkiej rolki
-oraz reguł jakości i compliance. Metadane zapisują stałe `prompt_version` i
-`model` oraz pełny brief, ale nie pełny prompt.
+a w `create-content` także `video_plan`, po czym jest ponownie walidowana
+lokalnie. Surowa odpowiedź API nie jest zapisywana. Prompt 4.0 wymaga polskiej
+treści, określonej struktury krótkiej rolki, produkowalnego faceless planu oraz
+reguł jakości i compliance. Metadane zapisują stałe `prompt_version` i `model`
+oraz pełny brief, ale nie pełny prompt.
 
 Błędy braku klucza, pakietu SDK, API lub kontraktu odpowiedzi są zamieniane na
 kontrolowany błąd aplikacji i prezentowane przez CLI bez tracebacka.
@@ -132,7 +139,7 @@ Research powstaje raz i nie jest serializowany pomiędzy etapami. Z jego jednej
 rekomendacji aplikacja tworzy `SelectedResearchIdea` zawierający identyfikatory,
 concept, hook, content angle, rationale, sygnały wspierające i heurystyczny wynik.
 Oba generatory treści przyjmują ten sam opcjonalny model. Template wykorzystuje
-go deterministycznie, a Prompt 3.0 instruuje OpenAI, aby rozwijał wybrany koncept
+go deterministycznie, a Prompt 4.0 instruuje OpenAI, aby rozwijał wybrany koncept
 i nie ujawniał odbiorcy scoringu ani danych technicznych.
 
 `campaign_id` jest skrótem SHA-256 deterministycznej reprezentacji briefu i
@@ -145,6 +152,39 @@ Adres afiliacyjny i dokładne oznaczenie reklamowe są usuwane z danych kierowan
 do obu modeli. Oryginalne, zwalidowane wejścia nie są modyfikowane. Pełny research
 jest zapisywany z tego samego obiektu, który wskazał rekomendację przekazaną do
 generatora treści.
+
+## Plan produkcji wideo
+
+Plan jest częścią `ContentPackage` tylko w połączonym pipeline. Samodzielne
+`generate` pozostaje kompatybilne i nadal zapisuje cztery dotychczasowe pliki.
+`create-content` wymaga planu przed zbudowaniem `CampaignPackage` i zapisuje
+`video_plan.json` razem z pozostałymi pięcioma artefaktami.
+
+Model zwraca sceny, parametry formatu i notatki, ale nie zwraca niezależnego
+`full_voiceover`. Aplikacja buduje go deterministycznie, łącząc voiceovery scen
+pojedynczą spacją. Lokalna walidacja egzekwuje dokładny format 1080 × 1920,
+proporcje 9:16, język polski, 15–30 sekund, 4–7 scen oraz ciągłą oś czasu.
+Voiceover ma limit 3 słów na sekundę, tekst ekranowy 80 znaków i 12 słów, a
+zapytanie assetu 120 znaków bez URL-i, hashtagów i CTA.
+
+Plan dopuszcza `stock_video`, `product_image`, `screen_recording`,
+`generated_image` i `text_animation`, lecz obecnie niczego nie pobiera ani nie
+renderuje. Sceny mają być wykonalne bez twarzy autora i zawsze mają
+`safe_zone=true`. Flaga jest przyszłym kontraktem dla marginesów renderera; MVP
+nie definiuje jeszcze współrzędnych pikselowych ani profili platform.
+
+Walidator przeszukuje wszystkie teksty pod kątem zarządzanego URL-a i dokładnego
+oznaczenia afiliacyjnego. Odrzuca też pełne URL-e w treści scen, wewnętrzne
+identyfikatory i scoring w tekście dla odbiorcy. Metadane kampanii przechowują
+tylko format, proporcje, czas, liczbę scen, język i rozdzielczość — bez scen,
+voiceoveru, zapytań assetów, promptu czy surowej odpowiedzi API.
+
+Plan OpenAI jest częścią jednego wywołania content generatora. Dzięki temu nie ma
+drugiego kosztu ani ryzyka rozjazdu między osobnymi odpowiedziami. Template nie
+ma `content_prompt_version`, bo nadal nie używa promptu; zachowuje istniejące
+`template_version`. Wszystkie elementy są gotowe i zwalidowane przed rozpoczęciem
+atomowego zapisu, więc błędny plan nie tworzy częściowego pakietu i nie zastępuje
+poprzedniego wyniku.
 
 ## Research i ranking
 
@@ -183,3 +223,6 @@ Research nie publikuje treści, nie renderuje wideo i nie potwierdza realności
 ręcznie wpisanych danych; zachowuje je jedynie jako audytowalny kontekst wyniku.
 Nie ma automatycznego pobierania trendów, renderowania MP4, publikacji ani
 analityki kampanii.
+`asset_search_query` jest wyłącznie opisem przyszłego materiału. Brak pobierania
+stocków, generowania obrazów i klipów, screen recordingu, TTS oraz plików audio.
+Plan i treści wymagają ręcznej kontroli przed produkcją i publikacją.

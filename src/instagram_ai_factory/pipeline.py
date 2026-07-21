@@ -88,6 +88,7 @@ def run_campaign_pipeline(
         brief,
         generator_name=content_generator_name,
         selected_idea=selected_idea,
+        target_platforms=research.platforms,
     )
     campaign = build_campaign_package(
         campaign_id=campaign_id,

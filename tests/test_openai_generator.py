@@ -43,8 +43,8 @@ def valid_model_response() -> str:
     )
 
 
-def test_prompt_v3_contains_quality_compliance_and_research_rules() -> None:
-    """Prompt 3.0 should preserve compliance and bind selected research."""
+def test_prompt_v4_contains_quality_compliance_research_and_video_rules() -> None:
+    """Prompt 4.0 should preserve compliance and define the video contract."""
     required_fragments = (
         "Twórz po polsku",
         "mocnego, ale uczciwego hooka",
@@ -76,9 +76,20 @@ def test_prompt_v3_contains_quality_compliance_and_research_rules() -> None:
         "nie wymyślaj nowych dowodów trendu",
         "total_score wyłącznie jako heurystykę",
         "Nie wspominaj odbiorcy o scoringu, research_id, signal_id",
+        "pionowy film 9:16 trwający 15–30 sekund",
+        "4–7",
+        "Voiceover i krótki tekst ekranowy mają być po polsku",
+        "asset_search_query",
+        "faceless content",
+        "safe_zone=true",
+        "prostą scenografię",
+        "materiale bez licencji",
+        "produkt nie gwarantuje",
+        "bez określeń „link afiliacyjny” i „afiliacja”",
+        "Nie zwracaj full_voiceover",
     )
 
-    assert PROMPT_VERSION == "3.0"
+    assert PROMPT_VERSION == "4.0"
     assert AFFILIATE_DISCLOSURE not in SYSTEM_PROMPT
     for fragment in required_fragments:
         assert fragment in SYSTEM_PROMPT

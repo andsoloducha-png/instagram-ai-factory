@@ -10,6 +10,7 @@ from typing import Literal
 from instagram_ai_factory.models import (
     ContentBrief,
     ContentPackage,
+    Platform,
     SelectedResearchIdea,
 )
 
@@ -146,6 +147,7 @@ def create_content_id(brief: ContentBrief) -> str:
 def generate_template_content_package(
     brief: ContentBrief,
     selected_idea: SelectedResearchIdea | None = None,
+    target_platforms: tuple[Platform, ...] | None = None,
 ) -> ContentPackage:
     """Generate a content package from deterministic text templates."""
     content_id = create_content_id(brief)
@@ -208,6 +210,15 @@ def generate_template_content_package(
         "generation_method": "deterministic_template",
         "template_version": TEMPLATE_VERSION,
     }
+    video_plan = None
+    if selected_idea is not None:
+        from instagram_ai_factory.video_plan import generate_template_video_plan
+
+        video_plan = generate_template_video_plan(
+            brief,
+            selected_idea,
+            target_platforms or ("instagram",),
+        )
 
     return ContentPackage(
         content_id=content_id,
@@ -215,6 +226,7 @@ def generate_template_content_package(
         script=script,
         caption=caption,
         metadata=metadata,
+        video_plan=video_plan,
     )
 
 
@@ -223,15 +235,20 @@ def generate_content_package(
     *,
     generator_name: GeneratorName = "template",
     selected_idea: SelectedResearchIdea | None = None,
+    target_platforms: tuple[Platform, ...] | None = None,
 ) -> ContentPackage:
     """Generate a package using the selected generator."""
     if generator_name == "template":
-        return generate_template_content_package(brief, selected_idea)
+        return generate_template_content_package(
+            brief, selected_idea, target_platforms
+        )
     if generator_name == "openai":
         from instagram_ai_factory.openai_generator import (
             generate_openai_content_package,
         )
 
-        return generate_openai_content_package(brief, selected_idea)
+        return generate_openai_content_package(
+            brief, selected_idea, target_platforms
+        )
 
     raise ValueError(f"Unsupported generator: {generator_name}.")

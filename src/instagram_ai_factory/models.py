@@ -12,6 +12,15 @@ ContentAngle = Literal[
     "comparison",
     "myth_busting",
 ]
+AssetStrategy = Literal[
+    "stock_video",
+    "product_image",
+    "screen_recording",
+    "generated_image",
+    "text_animation",
+]
+Transition = Literal["cut", "fade", "zoom", "slide"]
+TextPosition = Literal["top", "center", "bottom"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +38,40 @@ class ContentBrief:
 
 
 @dataclass(frozen=True, slots=True)
+class VideoScene:
+    """One validated, contiguous scene in a vertical short-form video."""
+
+    scene_number: int
+    start_seconds: int
+    duration_seconds: int
+    visual_description: str
+    visual_action: str
+    asset_strategy: AssetStrategy
+    asset_search_query: str
+    voiceover: str
+    on_screen_text: str
+    transition: Transition
+    text_position: TextPosition
+    safe_zone: bool
+
+
+@dataclass(frozen=True, slots=True)
+class VideoPlan:
+    """Validated production contract for a future vertical-video renderer."""
+
+    format: Literal["short_form_vertical"]
+    aspect_ratio: Literal["9:16"]
+    width: Literal[1080]
+    height: Literal[1920]
+    duration_seconds: int
+    platforms: tuple[Platform, ...]
+    language: Literal["pl"]
+    scenes: tuple[VideoScene, ...]
+    full_voiceover: str
+    production_notes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ContentPackage:
     """Generated content ready to be written to disk."""
 
@@ -37,6 +80,7 @@ class ContentPackage:
     script: str
     caption: str
     metadata: dict[str, object]
+    video_plan: VideoPlan | None = None
 
 
 @dataclass(frozen=True, slots=True)

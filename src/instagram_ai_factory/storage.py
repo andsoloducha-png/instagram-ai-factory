@@ -117,6 +117,8 @@ def ensure_campaign_output_available(
 
 
 def _campaign_files(package: CampaignPackage) -> dict[str, str]:
+    if package.content.video_plan is None:
+        raise ValueError("Campaign package does not contain a video plan.")
     return {
         "research.json": json.dumps(
             research_result_to_dict(package.research),
@@ -128,6 +130,13 @@ def _campaign_files(package: CampaignPackage) -> dict[str, str]:
         "idea.md": package.content.idea,
         "script.md": package.content.script,
         "caption.md": package.content.caption,
+        "video_plan.json": json.dumps(
+            asdict(package.content.video_plan),
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
         "metadata.json": json.dumps(
             package.content.metadata,
             ensure_ascii=False,
@@ -144,7 +153,7 @@ def write_campaign_package(
     *,
     overwrite: bool = False,
 ) -> Path:
-    """Stage all five files, then replace the campaign directory as one unit."""
+    """Stage all six files, then replace the campaign directory as one unit."""
     campaign_path = ensure_campaign_output_available(
         package.campaign_id, output_root, overwrite=overwrite
     )
