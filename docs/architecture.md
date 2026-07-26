@@ -18,6 +18,10 @@ zapisania kompletnego pakietu kampanii.
 zwalidowany `video_plan.json`, ale nie uruchamia researchu, generatora treści ani
 LLM.
 
+`build-render-plan` łączy wyłącznie zapisane `video_plan.json` i
+`asset_manifest.json`. Jest deterministyczną granicą przed przyszłym rendererem;
+nie pobiera materiałów i nie zmienia metadanych kampanii.
+
 ## Przepływ danych
 
 ```text
@@ -86,6 +90,18 @@ AssetManifest + ATTRIBUTION + podsumowanie metadata
 atomowa podmiana całego katalogu kampanii
 ```
 
+```text
+video_plan.json + asset_manifest.json + lokalne pliki assets
+    ↓
+ścisła walidacja scen, formatu, ścieżek, rozmiaru i SHA-256
+    ↓
+deterministyczne fit_mode, trim_mode i render_notes
+    ↓
+RenderPlan 1.0
+    ↓
+atomowy zapis campaign-dir/render_plan.json
+```
+
 ## Komponenty
 
 - `models.py` definiuje jawne dataclasses briefu, treści, researchu oraz
@@ -96,6 +112,11 @@ atomowa podmiana całego katalogu kampanii
   podsumowanie i bezpieczeństwo ścieżek.
 - `asset_pipeline.py` materializuje sceny i atomowo rozszerza kampanię.
 - `asset_errors.py` definiuje bezpieczne błędy domenowe granicy CLI.
+- `render_validation.py` niezależnie egzekwuje zamknięty kontrakt `RenderPlan`
+  1.0, ciągły timing, enumy oraz zgodność podsumowania.
+- `render_plan.py` łączy sceny, sprawdza integralność lokalnych źródeł i zapisuje
+  pojedynczy pochodny artefakt atomowo.
+- `render_errors.py` definiuje kontrolowane błędy kontraktu i integralności.
 - `campaign.py` sprawdza zgodność wejść, tworzy stabilny `campaign_id`, wybiera
   `SelectedResearchIdea` i składa audytowalne metadane kampanii.
 - `validation.py` wczytuje JSON i egzekwuje kontrakt briefu.
@@ -118,7 +139,8 @@ atomowa podmiana całego katalogu kampanii
 - `storage.py` zapisuje cztery pliki treści, pojedynczy `research.json` albo sześć
   plików kampanii oraz chroni istniejący katalog przed nadpisaniem.
 - `pipeline.py` obsługuje samodzielne przepływy i połączony pipeline w pamięci.
-- `main.py` udostępnia komendy `generate`, `research` i `create-content` oraz
+- `main.py` udostępnia komendy `generate`, `research`, `create-content`,
+  `prepare-assets` i `build-render-plan` oraz
   obsługuje znane błędy na granicy aplikacji.
 - `tests` weryfikuje kontrakt wejścia, wynik na dysku, metadane, ochronę przed
   nadpisaniem i CLI.
@@ -258,6 +280,30 @@ wymagane przez licencję. Nie zawiera download URL ani nagłówków. Stock nie m
 sugerować, że przedstawiona osoba używa lub poleca produkt albo osiągnęła
 reklamowany wynik; ta zasada wymaga również kontroli człowieka.
 
+## Renderer plan
+
+`RenderPlan` w wersji `1.0` jest pochodnym, zamkniętym kontraktem 1080 × 1920,
+9:16 i 30 fps. Sceny są łączone wyłącznie po `scene_number`; ich liczba,
+kolejność, strategia, format i `campaign_id` muszą być zgodne. Timing pochodzi bez
+zmian z `video_plan.json`: zaczyna się od zera, jest ciągły, a ostatnie
+`end_seconds` i suma scen równają się całkowitemu czasowi planu.
+
+Dla źródła `video` builder ustawia `cover` oraz `trim` albo `loop` na podstawie
+oryginalnego czasu pliku. Obraz otrzymuje `contain/hold`, descriptor tekstu
+`contain/generated`, a brak materiału `contain/none` i `not_renderable`. Są to
+wyłącznie instrukcje; pliki nie są fizycznie kadrowane, przycinane ani zapętlane.
+
+Każdy asset `ready` musi istnieć, być niepustym zwykłym plikiem wewnątrz katalogu
+kampanii oraz zgadzać się z rozmiarem i SHA-256 manifestu. Ścieżki absolutne,
+traversal i symlinki wychodzące poza kampanię są odrzucane. Domyślny
+`--require-all-assets` odrzuca każdą scenę `not_renderable`; wariant
+`--no-require-all-assets` zachowuje ją jawnie w planie. Zapis tymczasowy i
+atomowa podmiana chronią poprzedni plan podczas `--overwrite`.
+
+Builder nie zmienia `metadata.json`, `video_plan.json`, `asset_manifest.json` ani
+`assets/`. `render_plan.json` jest ostatnim kontraktem przed FFmpeg, ale nadal
+wymaga kontroli człowieka i nie jest materiałem wideo.
+
 ## Research i ranking
 
 Wejście researchu wymaga co najmniej jednej platformy i jednego sygnału. Dozwolone
@@ -300,3 +346,5 @@ stocków, generowania obrazów i klipów, screen recordingu, TTS oraz plików au
 Plan i treści wymagają ręcznej kontroli przed produkcją i publikacją.
 Asset pipeline nadal nie renderuje `reel.mp4`, nie transkoduje, nie wykonuje TTS,
 nie generuje obrazów i nie nagrywa ekranu.
+Renderer Plan MVP również nie uruchamia FFmpeg, MoviePy, TTS, generowania napisów
+ani publikacji; tworzy wyłącznie JSON dla przyszłego wykonawcy renderu.

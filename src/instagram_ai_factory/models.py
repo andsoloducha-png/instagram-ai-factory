@@ -25,6 +25,10 @@ AssetProviderName = Literal["fixture", "pexels"]
 AssetCandidateProvider = Literal["fixture", "pexels", "local"]
 AssetStatus = Literal["ready", "deferred", "missing", "failed"]
 AssetMediaType = Literal["video", "image", "generated_descriptor"]
+RenderSourceStatus = Literal["ready", "not_renderable"]
+RenderSourceMediaType = Literal["video", "image", "generated_descriptor", "none"]
+FitMode = Literal["cover", "contain"]
+TrimMode = Literal["trim", "loop", "hold", "generated", "none"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +155,57 @@ class AssetManifest:
     created_for_video_plan_format: Literal["short_form_vertical"]
     scenes: tuple[AssetSceneResult, ...]
     summary: AssetManifestSummary
+
+
+@dataclass(frozen=True, slots=True)
+class RenderScene:
+    """One deterministic renderer instruction derived from a scene and asset."""
+
+    scene_number: int
+    start_seconds: int
+    duration_seconds: int
+    end_seconds: int
+    source_status: RenderSourceStatus
+    source_media_type: RenderSourceMediaType
+    source_path: str | None
+    source_sha256: str | None
+    asset_strategy: AssetStrategy
+    fit_mode: FitMode
+    trim_mode: TrimMode
+    on_screen_text: str
+    text_position: TextPosition
+    transition: Transition
+    safe_zone: bool
+    voiceover: str
+    render_notes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RenderPlanSummary:
+    """Counts and duration derived from render-scene instructions."""
+
+    total_scenes: int
+    renderable_scenes: int
+    not_renderable_scenes: int
+    all_scenes_renderable: bool
+    total_duration_seconds: int
+
+
+@dataclass(frozen=True, slots=True)
+class RenderPlan:
+    """Validated final contract before a future vertical-video renderer."""
+
+    render_plan_version: Literal["1.0"]
+    campaign_id: str
+    format: Literal["short_form_vertical"]
+    width: Literal[1080]
+    height: Literal[1920]
+    aspect_ratio: Literal["9:16"]
+    duration_seconds: int
+    fps: Literal[30]
+    background_color: Literal["#000000"]
+    scenes: tuple[RenderScene, ...]
+    summary: RenderPlanSummary
 
 
 @dataclass(frozen=True, slots=True)
