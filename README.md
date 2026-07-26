@@ -17,6 +17,7 @@ Na tym etapie projekt zapewnia pierwszy działający przepływ produktu:
 - połączony pipeline przekazujący rekomendację researchu do generatora treści,
 - walidowany plan produkcji pionowego filmu dla połączonego pipeline'u,
 - materializację assetów scen z fixture, Pexels lub lokalnych zdjęć produktu,
+- deterministyczny `render_plan.json` łączący plan scen z gotowymi assetami,
 - deterministyczne oznaczenie polskiej treści afiliacyjnej w każdym captionie,
 - zapis `idea.md`, `script.md`, `caption.md` i `metadata.json`,
 - ochronę istniejących pakietów przed niejawnym nadpisaniem,
@@ -59,6 +60,9 @@ instagram-ai-factory/
 │       ├── research_generator.py
 │       ├── research_scoring.py
 │       ├── research_validation.py
+│       ├── render_errors.py
+│       ├── render_plan.py
+│       ├── render_validation.py
 │       ├── storage.py
 │       ├── validation.py
 │       └── video_plan.py
@@ -405,6 +409,83 @@ i informację o Pexels License, ale nigdy techniczny download URL. Osoba widoczn
 w stocku nie może być przedstawiana jako użytkownik produktu, osoba polecająca
 go lub dowód osiągnięcia reklamowanego rezultatu. Materiały i licencję należy
 zweryfikować ręcznie przed publikacją.
+
+### Renderer Plan MVP
+
+`render_plan.json` jest ostatnim kontraktem przed przyszłym rendererem FFmpeg.
+Łączy intencję produkcyjną z `video_plan.json` z konkretnym źródłem i hashem z
+`asset_manifest.json`, ale nie modyfikuje obu wejść, `metadata.json` ani katalogu
+`assets/`.
+
+```powershell
+instagram-ai-factory build-render-plan `
+  --campaign-dir data/output/planer-skupienia-campaign-1b72edc9f195 `
+  --overwrite
+```
+
+Domyślnie wszystkie sceny muszą mieć asset ze statusem `ready`. Jawne
+`--no-require-all-assets` pozwala zapisać sceny `deferred`, `missing` lub `failed`
+jako `not_renderable`, aby można je było później uzupełnić.
+
+Reguły są lokalne i deterministyczne:
+
+- wideo używa `fit_mode=cover` oraz `trim`, gdy źródło jest wystarczająco długie,
+  albo `loop`, gdy jest krótsze od sceny,
+- obraz używa `fit_mode=contain` i `trim_mode=hold`,
+- descriptor animacji tekstu używa `contain` i `generated`,
+- scena bez assetu używa `contain`, `none` i statusu `not_renderable`.
+
+Builder ponownie waliduje oba kontrakty, zgodność scen, `campaign_id`, format,
+ścieżki lokalne, rozmiar pliku oraz SHA-256. `render_plan.json` jest zapisywany
+atomowo i nie jest nadpisywany bez `--overwrite`.
+
+Skrócony wynik:
+
+```json
+{
+  "render_plan_version": "1.0",
+  "campaign_id": "planer-skupienia-campaign-1b72edc9f195",
+  "format": "short_form_vertical",
+  "width": 1080,
+  "height": 1920,
+  "aspect_ratio": "9:16",
+  "duration_seconds": 20,
+  "fps": 30,
+  "background_color": "#000000",
+  "scenes": [
+    {
+      "scene_number": 1,
+      "start_seconds": 0,
+      "duration_seconds": 4,
+      "end_seconds": 4,
+      "source_status": "ready",
+      "source_media_type": "video",
+      "source_path": "assets/scene-01/selected.mp4",
+      "source_sha256": "...",
+      "asset_strategy": "stock_video",
+      "fit_mode": "cover",
+      "trim_mode": "trim",
+      "on_screen_text": "Krótki tekst",
+      "text_position": "center",
+      "transition": "cut",
+      "safe_zone": true,
+      "voiceover": "Krótki voiceover sceny.",
+      "render_notes": ["Scale and crop to 1080x1920 using cover."]
+    }
+  ],
+  "summary": {
+    "total_scenes": 5,
+    "renderable_scenes": 5,
+    "not_renderable_scenes": 0,
+    "all_scenes_renderable": true,
+    "total_duration_seconds": 20
+  }
+}
+```
+
+System nadal nie generuje `reel.mp4`, nie uruchamia FFmpeg i nie wykonuje
+fizycznego cropowania, przycinania ani zapętlania. Plan wymaga kontroli człowieka
+przed właściwym renderowaniem.
 
 ## Kontrakt briefu
 

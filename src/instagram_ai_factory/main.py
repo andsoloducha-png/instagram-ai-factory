@@ -18,6 +18,8 @@ from instagram_ai_factory.pipeline import (
     run_pipeline,
     run_research_pipeline,
 )
+from instagram_ai_factory.render_errors import RenderPlanError
+from instagram_ai_factory.render_plan import build_render_plan
 from instagram_ai_factory.research_generator import RESEARCH_GENERATOR_NAMES
 from instagram_ai_factory.research_validation import ResearchValidationError
 from instagram_ai_factory.validation import BriefValidationError
@@ -150,6 +152,28 @@ def build_parser() -> argparse.ArgumentParser:
         default=5,
         help="Maximum Pexels search results from 1 to 20 (default: 5).",
     )
+
+    render_parser = subparsers.add_parser(
+        "build-render-plan",
+        description="Build the final deterministic contract before rendering.",
+    )
+    render_parser.add_argument(
+        "--campaign-dir",
+        required=True,
+        type=Path,
+        help="Path to a campaign with video and asset plans.",
+    )
+    render_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Explicitly replace an existing render_plan.json atomically.",
+    )
+    render_parser.add_argument(
+        "--require-all-assets",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Require every scene asset (default: true).",
+    )
     return parser
 
 
@@ -186,7 +210,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 content_generator_name=args.content_generator,
                 overwrite=args.overwrite,
             )
-        else:
+        elif args.command == "prepare-assets":
             result_path = prepare_assets(
                 args.campaign_dir,
                 provider=args.provider,
@@ -194,6 +218,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 overwrite=args.overwrite,
                 require_all_assets=args.require_all_assets,
                 max_candidates=args.max_candidates,
+            )
+        else:
+            result_path = build_render_plan(
+                args.campaign_dir,
+                overwrite=args.overwrite,
+                require_all_assets=args.require_all_assets,
             )
     except (
         BriefValidationError,
@@ -205,6 +235,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         FileExistsError,
         OSError,
         AssetPipelineError,
+        RenderPlanError,
     ) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
