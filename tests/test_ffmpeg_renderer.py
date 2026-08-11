@@ -438,9 +438,10 @@ def test_drawtext_uses_textfile_without_interpolating_text(tmp_path: Path) -> No
         source_duration=5.0,
     )
     filters = command[command.index("-vf") + 1]
+    assert "drawtext=fontfile=" in filters
     assert "textfile=" in filters
     assert scene.on_screen_text not in filters
-    assert "text=" not in filters
+    assert ":text=" not in filters
 
 
 def test_text_wrapper_preserves_polish_words_and_limits_lines() -> None:

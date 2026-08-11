@@ -278,8 +278,7 @@ def _escape_filter_path(path: Path) -> str:
 def _drawtext_filter(scene: RenderScene, text_file: Path, font: Path) -> str:
     return ":".join(
         (
-            "drawtext",
-            f"fontfile='{_escape_filter_path(font)}'",
+            f"drawtext=fontfile='{_escape_filter_path(font)}'",
             f"textfile='{_escape_filter_path(text_file)}'",
             "fontcolor=white",
             "fontsize=68",
