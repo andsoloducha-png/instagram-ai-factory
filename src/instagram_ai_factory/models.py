@@ -29,6 +29,7 @@ RenderSourceStatus = Literal["ready", "not_renderable"]
 RenderSourceMediaType = Literal["video", "image", "generated_descriptor", "none"]
 FitMode = Literal["cover", "contain"]
 TrimMode = Literal["trim", "loop", "hold", "generated", "none"]
+FontSource = Literal["system", "user"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +207,29 @@ class RenderPlan:
     background_color: Literal["#000000"]
     scenes: tuple[RenderScene, ...]
     summary: RenderPlanSummary
+
+
+@dataclass(frozen=True, slots=True)
+class RenderReport:
+    """Auditable description of one successfully validated video render."""
+
+    renderer_version: str
+    campaign_id: str
+    status: Literal["success"]
+    output_file: Literal["render/reel.mp4"]
+    output_sha256: str
+    output_file_size_bytes: int
+    width: int
+    height: int
+    fps: float
+    duration_seconds: float
+    video_codec: str
+    pixel_format: str
+    audio_present: bool
+    scene_count: int
+    ffmpeg_version: str
+    font_source: FontSource
+    transition_duration_seconds: float
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,6 +8,7 @@ from pathlib import Path
 from instagram_ai_factory.asset_errors import AssetPipelineError
 from instagram_ai_factory.asset_pipeline import prepare_assets
 from instagram_ai_factory.campaign import CampaignValidationError
+from instagram_ai_factory.ffmpeg_renderer import render_video
 from instagram_ai_factory.generator import GENERATOR_NAMES
 from instagram_ai_factory.openai_generator import OpenAIContentGenerationError
 from instagram_ai_factory.openai_research_generator import (
@@ -20,6 +21,7 @@ from instagram_ai_factory.pipeline import (
 )
 from instagram_ai_factory.render_errors import RenderPlanError
 from instagram_ai_factory.render_plan import build_render_plan
+from instagram_ai_factory.renderer_errors import RendererError
 from instagram_ai_factory.research_generator import RESEARCH_GENERATOR_NAMES
 from instagram_ai_factory.research_validation import ResearchValidationError
 from instagram_ai_factory.validation import BriefValidationError
@@ -174,6 +176,32 @@ def build_parser() -> argparse.ArgumentParser:
         default=True,
         help="Require every scene asset (default: true).",
     )
+
+    video_renderer_parser = subparsers.add_parser(
+        "render-video",
+        description="Render and validate a silent vertical MP4 with FFmpeg.",
+    )
+    video_renderer_parser.add_argument(
+        "--campaign-dir",
+        required=True,
+        type=Path,
+        help="Path to a campaign containing render_plan.json.",
+    )
+    video_renderer_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Explicitly replace an existing render/ directory atomically.",
+    )
+    video_renderer_parser.add_argument(
+        "--keep-temp",
+        action="store_true",
+        help="Keep intermediate render files for local debugging.",
+    )
+    video_renderer_parser.add_argument(
+        "--font-file",
+        type=Path,
+        help="Optional local .ttf or .otf font path.",
+    )
     return parser
 
 
@@ -219,11 +247,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 require_all_assets=args.require_all_assets,
                 max_candidates=args.max_candidates,
             )
-        else:
+        elif args.command == "build-render-plan":
             result_path = build_render_plan(
                 args.campaign_dir,
                 overwrite=args.overwrite,
                 require_all_assets=args.require_all_assets,
+            )
+        else:
+            result_path = render_video(
+                args.campaign_dir,
+                overwrite=args.overwrite,
+                keep_temp=args.keep_temp,
+                font_file=args.font_file,
             )
     except (
         BriefValidationError,
@@ -236,6 +271,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         OSError,
         AssetPipelineError,
         RenderPlanError,
+        RendererError,
     ) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

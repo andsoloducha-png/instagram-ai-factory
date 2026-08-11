@@ -18,6 +18,7 @@ Na tym etapie projekt zapewnia pierwszy działający przepływ produktu:
 - walidowany plan produkcji pionowego filmu dla połączonego pipeline'u,
 - materializację assetów scen z fixture, Pexels lub lokalnych zdjęć produktu,
 - deterministyczny `render_plan.json` łączący plan scen z gotowymi assetami,
+- lokalny Renderer 1.0 tworzący i walidujący rzeczywisty pionowy `reel.mp4`,
 - deterministyczne oznaczenie polskiej treści afiliacyjnej w każdym captionie,
 - zapis `idea.md`, `script.md`, `caption.md` i `metadata.json`,
 - ochronę istniejących pakietów przed niejawnym nadpisaniem,
@@ -29,9 +30,9 @@ Na tym etapie projekt zapewnia pierwszy działający przepływ produktu:
 ## Czego teraz nie budujemy
 
 Obecny zakres nie obejmuje integracji z Instagramem, publikowania treści,
-autonomicznych agentów, generowania grafik lub wideo, bazy danych, Dockera,
-LangGraph ani rozbudowanej architektury. Dostępny jest jeden opcjonalny
-generator OpenAI, ale treści nadal wymagają dalszej obróbki przez człowieka.
+autonomicznych agentów, generowania assetów przez AI, TTS, muzyki, bazy danych,
+Dockera, LangGraph ani rozbudowanej architektury. Lokalny renderer składa
+istniejące assety w niemy film MP4, który nadal wymaga kontroli człowieka.
 
 ## Struktura projektu
 
@@ -51,6 +52,7 @@ instagram-ai-factory/
 │       ├── asset_provider.py
 │       ├── asset_validation.py
 │       ├── generator.py
+│       ├── ffmpeg_renderer.py
 │       ├── __init__.py
 │       ├── main.py
 │       ├── models.py
@@ -63,6 +65,8 @@ instagram-ai-factory/
 │       ├── render_errors.py
 │       ├── render_plan.py
 │       ├── render_validation.py
+│       ├── renderer_errors.py
+│       ├── renderer_validation.py
 │       ├── storage.py
 │       ├── validation.py
 │       └── video_plan.py
@@ -244,8 +248,8 @@ generatorów. Metadane łączą identyfikatory, metody i wersje promptów obu et
 wybrany kąt, wynik rekomendowanego pomysłu i platformy docelowe. Pełny rationale
 pozostaje wyłącznie w `research.json`.
 
-`video_plan.json` jest kontraktem między generatorem treści a przyszłym
-rendererem Reels/TikTok. Opisuje pionowy materiał `9:16` o długości 15–30 sekund,
+`video_plan.json` jest kontraktem między generatorem treści a dalszym pipeline'em
+assetów i renderowania. Opisuje pionowy materiał `9:16` o długości 15–30 sekund,
 4–7 ciągłych scen, polski voiceover, tekst ekranowy, przejścia oraz sposób
 pozyskania assetu. Plan OpenAI powstaje w tym samym wywołaniu Structured Outputs
 co `idea`, `script` i `caption`; generator template tworzy deterministycznie pięć
@@ -255,9 +259,9 @@ Obsługiwane `asset_strategy` to `stock_video`, `product_image`,
 `screen_recording`, `generated_image` i `text_animation`. Samo
 `asset_search_query` nie uruchamia wyszukiwania. Stocki, obrazy AI i screen
 recording zostaną podłączone później. Wszystkie sceny są projektowane jako
-faceless content i mają `safe_zone=true`; przyszły renderer użyje tej flagi do
-zachowania marginesów pod interfejs platformy. Voiceover jest obecnie tekstem,
-nie plikiem audio, a system nadal nie generuje MP4.
+faceless content i mają `safe_zone=true`; Renderer 1.0 używa tej flagi do
+zachowania stałych marginesów pod interfejs platformy. Voiceover pozostaje
+tekstem i nie jest dodawany jako ścieżka audio do MP4.
 
 Skrócony przykład:
 
@@ -331,7 +335,7 @@ Obsługiwane strategie:
   pobranie pionowego MP4 z Pexels,
 - `product_image` — wyłącznie lokalny plik `.jpg`, `.jpeg`, `.png` lub `.webp`
   z katalogu przekazanego przez użytkownika,
-- `text_animation` — lokalny descriptor JSON dla przyszłego renderera,
+- `text_animation` — lokalny descriptor JSON dla Renderera 1.0,
 - `generated_image` — `deferred`; brak generowania obrazów w MVP,
 - `screen_recording` — `deferred`; brak automatycznego nagrywania ekranu.
 
@@ -412,7 +416,7 @@ zweryfikować ręcznie przed publikacją.
 
 ### Renderer Plan MVP
 
-`render_plan.json` jest ostatnim kontraktem przed przyszłym rendererem FFmpeg.
+`render_plan.json` jest ostatnim kontraktem przed rendererem FFmpeg.
 Łączy intencję produkcyjną z `video_plan.json` z konkretnym źródłem i hashem z
 `asset_manifest.json`, ale nie modyfikuje obu wejść, `metadata.json` ani katalogu
 `assets/`.
@@ -483,9 +487,71 @@ Skrócony wynik:
 }
 ```
 
-System nadal nie generuje `reel.mp4`, nie uruchamia FFmpeg i nie wykonuje
-fizycznego cropowania, przycinania ani zapętlania. Plan wymaga kontroli człowieka
-przed właściwym renderowaniem.
+Plan wymaga kontroli człowieka, a następnie może zostać wykonany przez lokalny
+Renderer 1.0 opisany poniżej.
+
+### FFmpeg Renderer MVP
+
+Renderer czyta zwalidowany `render_plan.json` i wskazane w nim lokalne pliki z
+`assets/`. Nie regeneruje researchu, treści, planu wideo, manifestu ani planu
+renderowania. Każdą scenę normalizuje osobno, składa timeline i dopiero po
+walidacji publikuje:
+
+```text
+render_plan.json + assets/
+    → FFmpeg
+    → render/reel.mp4
+    → render/render_report.json
+```
+
+Uruchomienie:
+
+```powershell
+instagram-ai-factory render-video `
+  --campaign-dir data/output/planer-skupienia-campaign-1b72edc9f195
+```
+
+Istniejący katalog `render/` jest chroniony. Jego jawne, atomowe zastąpienie
+wymaga `--overwrite`. Opcja `--keep-temp` zachowuje pliki pośrednie wyłącznie do
+lokalnego debugowania, a `--font-file C:\sciezka\font.ttf` pozwala wskazać lokalny
+font `.ttf` lub `.otf`. Font nie jest kopiowany do repozytorium ani outputu.
+
+Renderer obsługuje:
+
+- wideo `cover` z centralnym cropem oraz tryby `trim` i ograniczony czasowo
+  `loop`,
+- obraz `contain` na czarnym tle i statyczny `hold`,
+- zamknięty descriptor tekstowy mapowany na czarne tło bez wykonywania jego
+  zawartości,
+- nakładkę `drawtext` z deterministycznym zawijaniem do 2–3 linii, polskimi
+  znakami i pozycjami `top`, `center` lub `bottom` w bezpiecznej strefie,
+- przejścia `cut`, `fade`, `zoom` i `slide`; przejścia inne niż `cut` trwają
+  0,30 s bez skracania nominalnego czasu filmu.
+
+Wynik wersji 1.0 to MP4: H.264, 1080 × 1920, 30 FPS, `yuv420p`, bez audio,
+z `+faststart`. Dla `libx264` renderer używa presetu `fast` i CRF 22. Każde
+źródło video/image oraz finalny plik są sprawdzane przez `ffprobe`; fałszywy lub
+uszkodzony plik, także fixture mający jedynie poprawne rozszerzenie, jest celowo
+odrzucany.
+
+`render_report.json` zawiera wersję renderera, relatywną ścieżkę, parametry
+strumienia, czas, rozmiar, SHA-256, wersję FFmpeg i jedynie rodzaj źródła fontu.
+Nie zawiera absolutnych ścieżek, poleceń, stderr ani zmiennych środowiskowych.
+Po pełnym sukcesie te same podstawowe informacje o renderze trafiają do
+`metadata.json`. Film, raport i metadata są publikowane jako jedna bezpieczna
+operacja; błąd podczas `--overwrite` zachowuje poprzedni poprawny render.
+
+#### Windows prerequisite
+
+`ffmpeg` i `ffprobe` muszą być zainstalowane lokalnie i dostępne przez `PATH`.
+Repozytorium ich nie pobiera ani nie bundluje. Dostępność sprawdzisz poleceniami:
+
+```powershell
+ffmpeg -version
+ffprobe -version
+```
+
+Informacje o dystrybucjach znajdują się na [oficjalnej stronie FFmpeg](https://ffmpeg.org/).
 
 ## Kontrakt briefu
 
@@ -569,4 +635,5 @@ python -m ruff check .
 
 Przyszłe źródła researchu mogą obejmować Instagram, TikTok i Google Trends, ale
 ich automatyczne pobieranie, scraping i integracje sieciowe nie należą do tego MVP.
-Projekt nadal nie generuje MP4, nie publikuje treści i nie zbiera analityki.
+Projekt generuje lokalny, niemy MP4 z gotowych assetów, ale nadal nie publikuje
+treści i nie zbiera analityki.
