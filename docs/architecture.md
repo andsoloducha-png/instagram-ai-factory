@@ -19,8 +19,12 @@ zwalidowany `video_plan.json`, ale nie uruchamia researchu, generatora treści a
 LLM.
 
 `build-render-plan` łączy wyłącznie zapisane `video_plan.json` i
-`asset_manifest.json`. Jest deterministyczną granicą przed przyszłym rendererem;
-nie pobiera materiałów i nie zmienia metadanych kampanii.
+`asset_manifest.json`. Jest deterministyczną granicą przed rendererem; nie
+pobiera materiałów i nie zmienia metadanych kampanii.
+
+`render-video` jest lokalnym wykonawcą tego kontraktu. Korzysta wyłącznie ze
+standardowej biblioteki Pythona oraz systemowych programów FFmpeg/ffprobe, bez
+nowej integracji sieciowej.
 
 ## Przepływ danych
 
@@ -102,6 +106,20 @@ RenderPlan 1.0
 atomowy zapis campaign-dir/render_plan.json
 ```
 
+```text
+render_plan.json + pliki source_path
+    ↓
+pełna walidacja planu, ścieżek, SHA-256 i źródeł przez ffprobe
+    ↓
+normalizacja każdej sceny do H.264 1080 × 1920, 30 fps, yuv420p, bez audio
+    ↓
+tekst z pliku UTF-8 + cut lub deterministyczny xfade
+    ↓
+walidacja finalnego MP4 przez ffprobe + SHA-256
+    ↓
+atomowa publikacja render/ i aktualizacja metadata.json
+```
+
 ## Komponenty
 
 - `models.py` definiuje jawne dataclasses briefu, treści, researchu oraz
@@ -117,6 +135,11 @@ atomowy zapis campaign-dir/render_plan.json
 - `render_plan.py` łączy sceny, sprawdza integralność lokalnych źródeł i zapisuje
   pojedynczy pochodny artefakt atomowo.
 - `render_errors.py` definiuje kontrolowane błędy kontraktu i integralności.
+- `ffmpeg_renderer.py` wykonuje preflight, bezpieczne procesy, normalizację scen,
+  składanie timeline'u, probing oraz atomową publikację filmu.
+- `renderer_validation.py` egzekwuje zamknięty kontrakt `RenderReport` 1.0.
+- `renderer_errors.py` definiuje kontrolowane błędy systemowych narzędzi,
+  wejścia, renderowania, walidacji i overwrite.
 - `campaign.py` sprawdza zgodność wejść, tworzy stabilny `campaign_id`, wybiera
   `SelectedResearchIdea` i składa audytowalne metadane kampanii.
 - `validation.py` wczytuje JSON i egzekwuje kontrakt briefu.
@@ -140,7 +163,7 @@ atomowy zapis campaign-dir/render_plan.json
   plików kampanii oraz chroni istniejący katalog przed nadpisaniem.
 - `pipeline.py` obsługuje samodzielne przepływy i połączony pipeline w pamięci.
 - `main.py` udostępnia komendy `generate`, `research`, `create-content`,
-  `prepare-assets` i `build-render-plan` oraz
+  `prepare-assets`, `build-render-plan` i `render-video` oraz
   obsługuje znane błędy na granicy aplikacji.
 - `tests` weryfikuje kontrakt wejścia, wynik na dysku, metadane, ochronę przed
   nadpisaniem i CLI.
@@ -216,10 +239,10 @@ Voiceover ma limit 3 słów na sekundę, tekst ekranowy 80 znaków i 12 słów, 
 zapytanie assetu 120 znaków bez URL-i, hashtagów i CTA.
 
 Plan dopuszcza `stock_video`, `product_image`, `screen_recording`,
-`generated_image` i `text_animation`, lecz obecnie niczego nie pobiera ani nie
-renderuje. Sceny mają być wykonalne bez twarzy autora i zawsze mają
-`safe_zone=true`. Flaga jest przyszłym kontraktem dla marginesów renderera; MVP
-nie definiuje jeszcze współrzędnych pikselowych ani profili platform.
+`generated_image` i `text_animation`, lecz sam generator planu niczego nie
+pobiera ani nie renderuje. Sceny mają być wykonalne bez twarzy autora i zawsze
+mają `safe_zone=true`. Renderer 1.0 mapuje flagę na stałe marginesy 200 px od
+góry i 330 px od dołu; MVP nie ma osobnych profili Instagram/TikTok.
 
 Walidator przeszukuje wszystkie teksty pod kątem zarządzanego URL-a i dokładnego
 oznaczenia afiliacyjnego. Odrzuca też pełne URL-e w treści scen, wewnętrzne
@@ -304,6 +327,39 @@ Builder nie zmienia `metadata.json`, `video_plan.json`, `asset_manifest.json` an
 `assets/`. `render_plan.json` jest ostatnim kontraktem przed FFmpeg, ale nadal
 wymaga kontroli człowieka i nie jest materiałem wideo.
 
+## FFmpeg Renderer 1.0
+
+Renderer wymaga kompletnego planu z `all_scenes_renderable=true`. Przed pracą
+odnajduje `ffmpeg` i `ffprobe` przez `PATH`, odczytuje ich wersje i sprawdza
+encoder H.264 oraz stały zestaw filtrów. Każdy subprocess otrzymuje listę
+argumentów, `shell=False` i jawny timeout. JSON nie może dostarczać programu,
+kodeka, filtra ani dodatkowych argumentów.
+
+Źródła video/image są sprawdzane przez `ffprobe`, niezależnie od rozszerzenia.
+Wideo przechodzi proporcjonalne skalowanie `cover`, centralny crop oraz `trim` lub
+ograniczony czasem `loop`. Obraz używa `contain`, czarnego `pad` i `hold`.
+Descriptor ma dokładnie zamknięty kontrakt i jest mapowany na stały generator
+czarnego tła; nie jest wykonywany. Wszystkie sceny są kodowane od timestampu zero
+do H.264, 1080 × 1920, 30 fps, SAR 1:1 i `yuv420p`, bez audio.
+
+Tekst jest normalizowany i zawijany w Pythonie, zapisywany do tymczasowego pliku
+UTF-8, a `drawtext` korzysta z `textfile`. Dane użytkownika nie są interpolowane
+jako filtr. Resolver akceptuje wskazany lokalny `.ttf`/`.otf` albo szuka krótkiej
+listy fontów systemowych; raport przechowuje wyłącznie `system` lub `user`.
+
+`cut` używa concat. `fade`, `zoom` i `slide` mapują się odpowiednio na `fade`,
+`zoomin` i `slideleft` filtra xfade. Poprzednia scena otrzymuje deterministyczny
+tail 0,30 s, dlatego overlap nie zmienia nominalnych granic ani finalnego czasu.
+Finalne kodowanie preferuje `libx264`, preset `fast`, CRF 22 i `+faststart`.
+
+Po renderze `ffprobe` wymaga dokładnie jednego strumienia H.264 1080 × 1920,
+`yuv420p`, około 30 fps, bez audio i czasu w tolerancji 0,10 s. Dopiero wtedy
+powstaje SHA-256 i ścisły `render_report.json`. Katalog roboczy
+`.render-tmp-<id>` pozostaje prywatny do końca operacji. Przy `--overwrite`
+poprzedni `render/` i `metadata.json` mają kopie rollback aż do udanej publikacji;
+błąd zachowuje poprzednie artefakty. Raport nie zapisuje ścieżek absolutnych,
+poleceń, stderr, font path ani środowiska.
+
 ## Research i ranking
 
 Wejście researchu wymaga co najmniej jednej platformy i jednego sygnału. Dozwolone
@@ -333,18 +389,18 @@ przyszłymi źródłami, ale nie ma obecnie automatycznego pobierania ani scrapi
 
 ## Ograniczenia MVP
 
-Nie ma publikacji, multimediów ani trwałego rejestru poza plikami. Generator
+Nie ma publikacji ani trwałego rejestru poza plikami. Generator
 OpenAI ma jeden model, jeden prompt, brak retry, streamingu i konfiguracji
 providerów. Compliance obejmuje obecnie wyłącznie rynek polski i nie jest osobnym
 silnikiem prawnym. Pakiety są materiałem do ręcznej weryfikacji i dalszej obróbki.
 Research nie publikuje treści, nie renderuje wideo i nie potwierdza realności
 ręcznie wpisanych danych; zachowuje je jedynie jako audytowalny kontekst wyniku.
-Nie ma automatycznego pobierania trendów, renderowania MP4, publikacji ani
-analityki kampanii.
+Nie ma automatycznego pobierania trendów, publikacji ani analityki kampanii.
 `asset_search_query` jest wyłącznie opisem przyszłego materiału. Brak pobierania
 stocków, generowania obrazów i klipów, screen recordingu, TTS oraz plików audio.
 Plan i treści wymagają ręcznej kontroli przed produkcją i publikacją.
-Asset pipeline nadal nie renderuje `reel.mp4`, nie transkoduje, nie wykonuje TTS,
-nie generuje obrazów i nie nagrywa ekranu.
-Renderer Plan MVP również nie uruchamia FFmpeg, MoviePy, TTS, generowania napisów
-ani publikacji; tworzy wyłącznie JSON dla przyszłego wykonawcy renderu.
+Asset pipeline sam nie renderuje `reel.mp4`, nie wykonuje TTS, nie generuje
+obrazów i nie nagrywa ekranu. Osobny Renderer 1.0 tworzy wyłącznie niemy film
+z istniejących assetów i tekstu ekranowego. Nie ma audio, TTS, muzyki, MoviePy,
+generowania napisów, pobierania nowych assetów ani publikacji. FFmpeg/ffprobe są
+lokalnym wymaganiem systemowym i nie są instalowane ani bundlowane przez projekt.
